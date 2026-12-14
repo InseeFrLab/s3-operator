@@ -369,10 +369,16 @@ func (minioS3Client *MinioS3Client) SetBucketLifecycle(name string, rules []s3cl
 	return minioS3Client.client.SetBucketLifecycle(context.Background(), name, config)
 }
 
+// Status values of a lifecycle rule, as defined by the S3 API
+const (
+	lifecycleRuleEnabled  = "Enabled"
+	lifecycleRuleDisabled = "Disabled"
+)
+
 func toMinioLifecycleRule(rule s3client.LifecycleRule) lifecycle.Rule {
-	status := "Disabled"
+	status := lifecycleRuleDisabled
 	if rule.Enabled {
-		status = "Enabled"
+		status = lifecycleRuleEnabled
 	}
 	return lifecycle.Rule{
 		ID:         rule.ID,
@@ -409,7 +415,7 @@ func fromMinioLifecycleRule(rule lifecycle.Rule) s3client.LifecycleRule {
 		!rule.AbortIncompleteMultipartUpload.IsDaysNull()
 	return s3client.LifecycleRule{
 		ID:                              rule.ID,
-		Enabled:                         rule.Status == "Enabled",
+		Enabled:                         rule.Status == lifecycleRuleEnabled,
 		Prefix:                          prefix,
 		ExpirationDays:                  int(rule.Expiration.Days),
 		ExpiredObjectDeleteMarker:       rule.Expiration.DeleteMarker.IsEnabled(),

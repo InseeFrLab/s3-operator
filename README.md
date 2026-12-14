@@ -222,12 +222,13 @@ spec:
   #       newerNoncurrentVersions: 3
   #       # Remove delete markers left without any noncurrent version
   #       expiredObjectDeleteMarker: true
-  #     # Expire objects under tmp/ after 7 days, abort incomplete multipart uploads after 1 day
+  #     # Expire objects under tmp/ after 7 days
   #     - id: tmp
   #       prefix: tmp/
   #       status: Enabled # or Disabled, defaults to Enabled
   #       expirationDays: 7
-  #       abortIncompleteMultipartUploadDays: 1
+  # Aborting incomplete multipart uploads is not available: MinIO does not support it in lifecycle
+  # rules, and cleans up stale uploads on its own (see the "api stale_uploads_expiry" setting).
   
 
 ```

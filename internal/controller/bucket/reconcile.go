@@ -688,14 +688,13 @@ func toLifecycleRules(rules []s3v1alpha1.BucketLifecycleRule) []s3client.Lifecyc
 	converted := make([]s3client.LifecycleRule, 0, len(rules))
 	for _, rule := range rules {
 		converted = append(converted, s3client.LifecycleRule{
-			ID:                                 rule.ID,
-			Enabled:                            rule.Status != s3v1alpha1.BucketLifecycleRuleDisabled,
-			Prefix:                             rule.Prefix,
-			ExpirationDays:                     int32PtrToInt(rule.ExpirationDays),
-			ExpiredObjectDeleteMarker:          rule.ExpiredObjectDeleteMarker,
-			NoncurrentVersionExpirationDays:    int32PtrToInt(rule.NoncurrentVersionExpirationDays),
-			NewerNoncurrentVersions:            int32PtrToInt(rule.NewerNoncurrentVersions),
-			AbortIncompleteMultipartUploadDays: int32PtrToInt(rule.AbortIncompleteMultipartUploadDays),
+			ID:                              rule.ID,
+			Enabled:                         rule.Status != s3v1alpha1.BucketLifecycleRuleDisabled,
+			Prefix:                          rule.Prefix,
+			ExpirationDays:                  int32PtrToInt(rule.ExpirationDays),
+			ExpiredObjectDeleteMarker:       rule.ExpiredObjectDeleteMarker,
+			NoncurrentVersionExpirationDays: int32PtrToInt(rule.NoncurrentVersionExpirationDays),
+			NewerNoncurrentVersions:         int32PtrToInt(rule.NewerNoncurrentVersions),
 		})
 	}
 	sortLifecycleRules(converted)

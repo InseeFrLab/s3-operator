@@ -35,7 +35,7 @@ import (
 // LifecycleTestRules is the provider-agnostic form of the lifecycle rules used by the lifecycle tests, sorted by ID
 var LifecycleTestRules = []s3client.LifecycleRule{
 	{ID: "noncurrent", Enabled: true, NoncurrentVersionExpirationDays: 30, NewerNoncurrentVersions: 3},
-	{ID: "tmp", Enabled: true, Prefix: "tmp/", ExpirationDays: 7, AbortIncompleteMultipartUploadDays: 1},
+	{ID: "tmp", Enabled: true, Prefix: "tmp/", ExpirationDays: 7},
 }
 
 type TestUtils struct {

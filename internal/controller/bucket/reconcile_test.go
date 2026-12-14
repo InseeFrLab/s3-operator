@@ -220,10 +220,9 @@ func TestLifecycle(t *testing.T) {
 	// CR form of TestUtils.LifecycleTestRules, in another order
 	specRules := []s3v1alpha1.BucketLifecycleRule{
 		{
-			ID:                                 "tmp",
-			Prefix:                             "tmp/",
-			ExpirationDays:                     int32Ptr(7),
-			AbortIncompleteMultipartUploadDays: int32Ptr(1),
+			ID:             "tmp",
+			Prefix:         "tmp/",
+			ExpirationDays: int32Ptr(7),
 		},
 		{
 			ID:                              "noncurrent",

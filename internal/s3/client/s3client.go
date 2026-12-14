@@ -41,16 +41,16 @@ type S3Config struct {
 
 // LifecycleRule is a provider-agnostic bucket lifecycle rule. Zero values mean "not set".
 type LifecycleRule struct {
-	ID                                 string
-	Enabled                            bool
-	Prefix                             string
-	ExpirationDays                     int
-	ExpiredObjectDeleteMarker          bool
-	NoncurrentVersionExpirationDays    int
-	NewerNoncurrentVersions            int
-	AbortIncompleteMultipartUploadDays int
+	ID                              string
+	Enabled                         bool
+	Prefix                          string
+	ExpirationDays                  int
+	ExpiredObjectDeleteMarker       bool
+	NoncurrentVersionExpirationDays int
+	NewerNoncurrentVersions         int
 	// HasUnsupportedSettings is true when the rule read from the S3 server holds settings
-	// that cannot be expressed by this struct (tags, transitions, dates, object sizes...)
+	// that cannot be expressed by this struct (tags, transitions, dates, object sizes,
+	// incomplete multipart upload expiration...)
 	HasUnsupportedSettings bool
 }
 

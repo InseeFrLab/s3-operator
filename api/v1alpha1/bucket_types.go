@@ -82,8 +82,10 @@ type BucketLifecycle struct {
 	Rules []BucketLifecycleRule `json:"rules,omitempty"`
 }
 
-// BucketLifecycleRule is a lifecycle rule, applied to the objects of the bucket matching its prefix
-// +kubebuilder:validation:XValidation:rule="has(self.expirationDays) || has(self.noncurrentVersionExpirationDays) || has(self.abortIncompleteMultipartUploadDays) || (has(self.expiredObjectDeleteMarker) && self.expiredObjectDeleteMarker)",message="a lifecycle rule needs at least one action"
+// BucketLifecycleRule is a lifecycle rule, applied to the objects of the bucket matching its prefix.
+// Aborting incomplete multipart uploads is not part of the rule: MinIO does not support it in lifecycle
+// configurations, and cleans up stale uploads on its own (see the "api stale_uploads_expiry" setting).
+// +kubebuilder:validation:XValidation:rule="has(self.expirationDays) || has(self.noncurrentVersionExpirationDays) || (has(self.expiredObjectDeleteMarker) && self.expiredObjectDeleteMarker)",message="a lifecycle rule needs at least one action"
 // +kubebuilder:validation:XValidation:rule="!(has(self.expirationDays) && has(self.expiredObjectDeleteMarker) && self.expiredObjectDeleteMarker)",message="expirationDays and expiredObjectDeleteMarker cannot be combined in the same rule"
 // +kubebuilder:validation:XValidation:rule="!has(self.newerNoncurrentVersions) || has(self.noncurrentVersionExpirationDays)",message="newerNoncurrentVersions requires noncurrentVersionExpirationDays"
 type BucketLifecycleRule struct {
@@ -123,11 +125,6 @@ type BucketLifecycleRule struct {
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:validation:Minimum=1
 	NewerNoncurrentVersions *int32 `json:"newerNoncurrentVersions,omitempty"`
-
-	// Number of days after initiation before an incomplete multipart upload is aborted
-	// +kubebuilder:validation:Optional
-	// +kubebuilder:validation:Minimum=1
-	AbortIncompleteMultipartUploadDays *int32 `json:"abortIncompleteMultipartUploadDays,omitempty"`
 }
 
 // BucketLifecycleRuleStatus is the status of a lifecycle rule, as defined by the S3 API

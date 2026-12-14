@@ -49,15 +49,11 @@ spec:
                     description: Lifecycle rules of the bucket. An empty list removes
                       the lifecycle configuration from the bucket.
                     items:
-                      description: BucketLifecycleRule is a lifecycle rule, applied
-                        to the objects of the bucket matching its prefix
+                      description: |-
+                        BucketLifecycleRule is a lifecycle rule, applied to the objects of the bucket matching its prefix.
+                        Aborting incomplete multipart uploads is not part of the rule: MinIO does not support it in lifecycle
+                        configurations, and cleans up stale uploads on its own (see the "api stale_uploads_expiry" setting).
                       properties:
-                        abortIncompleteMultipartUploadDays:
-                          description: Number of days after initiation before an incomplete
-                            multipart upload is aborted
-                          format: int32
-                          minimum: 1
-                          type: integer
                         expirationDays:
                           description: |-
                             Number of days after creation before the current version of an object expires.
@@ -104,8 +100,7 @@ spec:
                       x-kubernetes-validations:
                       - message: a lifecycle rule needs at least one action
                         rule: has(self.expirationDays) || has(self.noncurrentVersionExpirationDays)
-                          || has(self.abortIncompleteMultipartUploadDays) || (has(self.expiredObjectDeleteMarker)
-                          && self.expiredObjectDeleteMarker)
+                          || (has(self.expiredObjectDeleteMarker) && self.expiredObjectDeleteMarker)
                       - message: expirationDays and expiredObjectDeleteMarker cannot
                           be combined in the same rule
                         rule: '!(has(self.expirationDays) && has(self.expiredObjectDeleteMarker)

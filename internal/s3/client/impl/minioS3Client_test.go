@@ -125,7 +125,7 @@ func TestLifecycleRuleConversion(t *testing.T) {
 	t.Run("round-trips every supported setting", func(t *testing.T) {
 		rules := []s3client.LifecycleRule{
 			{ID: "noncurrent", Enabled: true, NoncurrentVersionExpirationDays: 30, NewerNoncurrentVersions: 3},
-			{ID: "tmp", Enabled: true, Prefix: "tmp/", ExpirationDays: 7, AbortIncompleteMultipartUploadDays: 1},
+			{ID: "tmp", Enabled: true, Prefix: "tmp/", ExpirationDays: 7},
 			{ID: "markers", Enabled: false, ExpiredObjectDeleteMarker: true},
 		}
 		for _, rule := range rules {
@@ -145,7 +145,11 @@ func TestLifecycleRuleConversion(t *testing.T) {
 		assert.True(t, fromMinioLifecycleRule(tagged).HasUnsupportedSettings)
 		transition := lifecycle.Rule{ID: "transition", Status: "Enabled", Transition: lifecycle.Transition{Days: 30, StorageClass: "COLD"}}
 		assert.True(t, fromMinioLifecycleRule(transition).HasUnsupportedSettings)
+		// Not supported by MinIO, which drops it: a rule holding only this action is rejected
+		multipart := lifecycle.Rule{ID: "multipart", Status: "Enabled", AbortIncompleteMultipartUpload: lifecycle.AbortIncompleteMultipartUpload{DaysAfterInitiation: 1}}
+		assert.True(t, fromMinioLifecycleRule(multipart).HasUnsupportedSettings)
 		plain := toMinioLifecycleRule(s3client.LifecycleRule{ID: "plain", Enabled: true, ExpirationDays: 1})
 		assert.False(t, fromMinioLifecycleRule(plain).HasUnsupportedSettings)
+		assert.True(t, plain.AbortIncompleteMultipartUpload.IsDaysNull(), "never sent to MinIO")
 	})
 }

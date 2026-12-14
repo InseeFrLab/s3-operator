@@ -386,9 +386,6 @@ func toMinioLifecycleRule(rule s3client.LifecycleRule) lifecycle.Rule {
 			NoncurrentDays:          lifecycle.ExpirationDays(rule.NoncurrentVersionExpirationDays),
 			NewerNoncurrentVersions: rule.NewerNoncurrentVersions,
 		},
-		AbortIncompleteMultipartUpload: lifecycle.AbortIncompleteMultipartUpload{
-			DaysAfterInitiation: lifecycle.ExpirationDays(rule.AbortIncompleteMultipartUploadDays),
-		},
 	}
 }
 
@@ -408,17 +405,17 @@ func fromMinioLifecycleRule(rule lifecycle.Rule) s3client.LifecycleRule {
 		!rule.Expiration.IsDateNull() || bool(rule.Expiration.DeleteAll) ||
 		!rule.Transition.IsNull() ||
 		!rule.NoncurrentVersionTransition.IsDaysNull() || !rule.NoncurrentVersionTransition.IsStorageClassEmpty() ||
-		!rule.DelMarkerExpiration.IsNull() || !rule.AllVersionsExpiration.IsNull()
+		!rule.DelMarkerExpiration.IsNull() || !rule.AllVersionsExpiration.IsNull() ||
+		!rule.AbortIncompleteMultipartUpload.IsDaysNull()
 	return s3client.LifecycleRule{
-		ID:                                 rule.ID,
-		Enabled:                            rule.Status == "Enabled",
-		Prefix:                             prefix,
-		ExpirationDays:                     int(rule.Expiration.Days),
-		ExpiredObjectDeleteMarker:          rule.Expiration.DeleteMarker.IsEnabled(),
-		NoncurrentVersionExpirationDays:    int(rule.NoncurrentVersionExpiration.NoncurrentDays),
-		NewerNoncurrentVersions:            rule.NoncurrentVersionExpiration.NewerNoncurrentVersions,
-		AbortIncompleteMultipartUploadDays: int(rule.AbortIncompleteMultipartUpload.DaysAfterInitiation),
-		HasUnsupportedSettings:             unsupported,
+		ID:                              rule.ID,
+		Enabled:                         rule.Status == "Enabled",
+		Prefix:                          prefix,
+		ExpirationDays:                  int(rule.Expiration.Days),
+		ExpiredObjectDeleteMarker:       rule.Expiration.DeleteMarker.IsEnabled(),
+		NoncurrentVersionExpirationDays: int(rule.NoncurrentVersionExpiration.NoncurrentDays),
+		NewerNoncurrentVersions:         rule.NoncurrentVersionExpiration.NewerNoncurrentVersions,
+		HasUnsupportedSettings:          unsupported,
 	}
 }
 

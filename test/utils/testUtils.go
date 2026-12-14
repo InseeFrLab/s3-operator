@@ -32,6 +32,12 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
+// LifecycleTestRules is the provider-agnostic form of the lifecycle rules used by the lifecycle tests, sorted by ID
+var LifecycleTestRules = []s3client.LifecycleRule{
+	{ID: "noncurrent", Enabled: true, NoncurrentVersionExpirationDays: 30, NewerNoncurrentVersions: 3},
+	{ID: "tmp", Enabled: true, Prefix: "tmp/", ExpirationDays: 7, AbortIncompleteMultipartUploadDays: 1},
+}
+
 type TestUtils struct {
 	S3Factory s3factory.S3Factory
 	S3Client  *mocks.MockedS3Client
@@ -141,6 +147,34 @@ func (t *TestUtils) SetupMockedS3FactoryAndClient() {
 	mockedS3Client.On("GetQuota", "existing-drifted-bucket").Return(10, nil)
 	mockedS3Client.On("GetBucketVersioning", "existing-drifted-bucket").Return("Enabled", nil)
 	mockedS3Client.On("SetBucketVersioning", "existing-drifted-bucket", "Suspended").Return(nil)
+	// Lifecycle: new bucket with lifecycle rules
+	mockedS3Client.On("BucketExists", "lifecycle-bucket").Return(false, nil)
+	mockedS3Client.On("CreateBucket", "lifecycle-bucket").Return(nil)
+	mockedS3Client.On("SetQuota", "lifecycle-bucket", int64(10)).Return(nil)
+	mockedS3Client.On("GetBucketLifecycle", "lifecycle-bucket").Return(nil, nil)
+	mockedS3Client.On("SetBucketLifecycle", "lifecycle-bucket", mock.Anything).Return(nil)
+	// Lifecycle: existing bucket already in the desired state, rules returned in another order
+	mockedS3Client.On("BucketExists", "existing-lifecycle-bucket").Return(true, nil)
+	mockedS3Client.On("GetQuota", "existing-lifecycle-bucket").Return(10, nil)
+	mockedS3Client.On("GetBucketLifecycle", "existing-lifecycle-bucket").Return([]s3client.LifecycleRule{
+		LifecycleTestRules[1], LifecycleTestRules[0],
+	}, nil)
+	// Lifecycle: existing bucket whose rule holds a setting the CR cannot express
+	driftedRule := LifecycleTestRules[0]
+	driftedRule.HasUnsupportedSettings = true
+	mockedS3Client.On("BucketExists", "existing-lifecycle-drifted-bucket").Return(true, nil)
+	mockedS3Client.On("GetQuota", "existing-lifecycle-drifted-bucket").Return(10, nil)
+	mockedS3Client.On("GetBucketLifecycle", "existing-lifecycle-drifted-bucket").Return([]s3client.LifecycleRule{
+		driftedRule, LifecycleTestRules[1],
+	}, nil)
+	mockedS3Client.On("SetBucketLifecycle", "existing-lifecycle-drifted-bucket", mock.Anything).Return(nil)
+	// Lifecycle: existing bucket with a configuration, CR with an empty rule list
+	mockedS3Client.On("BucketExists", "existing-lifecycle-cleared-bucket").Return(true, nil)
+	mockedS3Client.On("GetQuota", "existing-lifecycle-cleared-bucket").Return(10, nil)
+	mockedS3Client.On("GetBucketLifecycle", "existing-lifecycle-cleared-bucket").Return([]s3client.LifecycleRule{
+		LifecycleTestRules[0],
+	}, nil)
+	mockedS3Client.On("SetBucketLifecycle", "existing-lifecycle-cleared-bucket", mock.Anything).Return(nil)
 
 	mockedInvalidS3Client := mocks.NewMockedS3Client(s3client.S3Config{})
 	mockedInvalidS3Client.On("BucketExists", "test-bucket").Return(false, nil)

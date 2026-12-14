@@ -18,6 +18,10 @@ package s3clientimpl
 
 import (
 	"testing"
+
+	s3client "github.com/InseeFrLab/s3-operator/internal/s3/client"
+	"github.com/minio/minio-go/v7/pkg/lifecycle"
+	"github.com/stretchr/testify/assert"
 )
 
 func TestConstructEndpointFromURL(t *testing.T) {
@@ -115,4 +119,33 @@ func TestConstructEndpointFromURL(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestLifecycleRuleConversion(t *testing.T) {
+	t.Run("round-trips every supported setting", func(t *testing.T) {
+		rules := []s3client.LifecycleRule{
+			{ID: "noncurrent", Enabled: true, NoncurrentVersionExpirationDays: 30, NewerNoncurrentVersions: 3},
+			{ID: "tmp", Enabled: true, Prefix: "tmp/", ExpirationDays: 7, AbortIncompleteMultipartUploadDays: 1},
+			{ID: "markers", Enabled: false, ExpiredObjectDeleteMarker: true},
+		}
+		for _, rule := range rules {
+			assert.Equal(t, rule, fromMinioLifecycleRule(toMinioLifecycleRule(rule)))
+		}
+	})
+
+	t.Run("reads the prefix from an And filter or the deprecated top-level field", func(t *testing.T) {
+		andRule := lifecycle.Rule{ID: "and", Status: "Enabled", RuleFilter: lifecycle.Filter{And: lifecycle.And{Prefix: "a/"}}}
+		assert.Equal(t, "a/", fromMinioLifecycleRule(andRule).Prefix)
+		legacyRule := lifecycle.Rule{ID: "legacy", Status: "Enabled", Prefix: "b/"}
+		assert.Equal(t, "b/", fromMinioLifecycleRule(legacyRule).Prefix)
+	})
+
+	t.Run("flags settings that cannot be expressed", func(t *testing.T) {
+		tagged := lifecycle.Rule{ID: "tag", Status: "Enabled", RuleFilter: lifecycle.Filter{Tag: lifecycle.Tag{Key: "k", Value: "v"}}}
+		assert.True(t, fromMinioLifecycleRule(tagged).HasUnsupportedSettings)
+		transition := lifecycle.Rule{ID: "transition", Status: "Enabled", Transition: lifecycle.Transition{Days: 30, StorageClass: "COLD"}}
+		assert.True(t, fromMinioLifecycleRule(transition).HasUnsupportedSettings)
+		plain := toMinioLifecycleRule(s3client.LifecycleRule{ID: "plain", Enabled: true, ExpirationDays: 1})
+		assert.False(t, fromMinioLifecycleRule(plain).HasUnsupportedSettings)
+	})
 }

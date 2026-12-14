@@ -31,6 +31,7 @@ import (
 	"github.com/minio/madmin-go/v4"
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
+	"github.com/minio/minio-go/v7/pkg/lifecycle"
 	ctrl "sigs.k8s.io/controller-runtime"
 )
 
@@ -336,6 +337,88 @@ func (minioS3Client *MinioS3Client) SetBucketVersioning(name string, status stri
 		return minioS3Client.client.SuspendVersioning(context.Background(), name)
 	default:
 		return fmt.Errorf("unsupported versioning status [%s] for bucket [%s]", status, name)
+	}
+}
+
+func (minioS3Client *MinioS3Client) GetBucketLifecycle(name string) ([]s3client.LifecycleRule, error) {
+	s3Logger := ctrl.Log.WithValues("logger", "s3clientimplminio")
+	s3Logger.Info("getting lifecycle configuration on bucket", "bucket", name)
+	config, err := minioS3Client.client.GetBucketLifecycle(context.Background(), name)
+	if err != nil {
+		if minio.ToErrorResponse(err).Code == "NoSuchLifecycleConfiguration" {
+			return nil, nil
+		}
+		s3Logger.Error(err, "error while getting lifecycle configuration on bucket", "bucket", name)
+		return nil, err
+	}
+	rules := make([]s3client.LifecycleRule, 0, len(config.Rules))
+	for _, rule := range config.Rules {
+		rules = append(rules, fromMinioLifecycleRule(rule))
+	}
+	return rules, nil
+}
+
+func (minioS3Client *MinioS3Client) SetBucketLifecycle(name string, rules []s3client.LifecycleRule) error {
+	s3Logger := ctrl.Log.WithValues("logger", "s3clientimplminio")
+	s3Logger.Info("setting lifecycle configuration on bucket", "bucket", name, "rules", len(rules))
+	config := lifecycle.NewConfiguration()
+	for _, rule := range rules {
+		config.Rules = append(config.Rules, toMinioLifecycleRule(rule))
+	}
+	// An empty configuration removes the lifecycle configuration of the bucket
+	return minioS3Client.client.SetBucketLifecycle(context.Background(), name, config)
+}
+
+func toMinioLifecycleRule(rule s3client.LifecycleRule) lifecycle.Rule {
+	status := "Disabled"
+	if rule.Enabled {
+		status = "Enabled"
+	}
+	return lifecycle.Rule{
+		ID:         rule.ID,
+		Status:     status,
+		RuleFilter: lifecycle.Filter{Prefix: rule.Prefix},
+		Expiration: lifecycle.Expiration{
+			Days:         lifecycle.ExpirationDays(rule.ExpirationDays),
+			DeleteMarker: lifecycle.ExpireDeleteMarker(rule.ExpiredObjectDeleteMarker),
+		},
+		NoncurrentVersionExpiration: lifecycle.NoncurrentVersionExpiration{
+			NoncurrentDays:          lifecycle.ExpirationDays(rule.NoncurrentVersionExpirationDays),
+			NewerNoncurrentVersions: rule.NewerNoncurrentVersions,
+		},
+		AbortIncompleteMultipartUpload: lifecycle.AbortIncompleteMultipartUpload{
+			DaysAfterInitiation: lifecycle.ExpirationDays(rule.AbortIncompleteMultipartUploadDays),
+		},
+	}
+}
+
+func fromMinioLifecycleRule(rule lifecycle.Rule) s3client.LifecycleRule {
+	prefix := rule.RuleFilter.Prefix
+	if prefix == "" {
+		prefix = rule.RuleFilter.And.Prefix
+	}
+	if prefix == "" {
+		// Deprecated top-level prefix, still returned by some servers
+		prefix = rule.Prefix
+	}
+	unsupported := !rule.RuleFilter.Tag.IsEmpty() ||
+		len(rule.RuleFilter.And.Tags) > 0 ||
+		rule.RuleFilter.ObjectSizeLessThan != 0 || rule.RuleFilter.ObjectSizeGreaterThan != 0 ||
+		rule.RuleFilter.And.ObjectSizeLessThan != 0 || rule.RuleFilter.And.ObjectSizeGreaterThan != 0 ||
+		!rule.Expiration.IsDateNull() || bool(rule.Expiration.DeleteAll) ||
+		!rule.Transition.IsNull() ||
+		!rule.NoncurrentVersionTransition.IsDaysNull() || !rule.NoncurrentVersionTransition.IsStorageClassEmpty() ||
+		!rule.DelMarkerExpiration.IsNull() || !rule.AllVersionsExpiration.IsNull()
+	return s3client.LifecycleRule{
+		ID:                                 rule.ID,
+		Enabled:                            rule.Status == "Enabled",
+		Prefix:                             prefix,
+		ExpirationDays:                     int(rule.Expiration.Days),
+		ExpiredObjectDeleteMarker:          rule.Expiration.DeleteMarker.IsEnabled(),
+		NoncurrentVersionExpirationDays:    int(rule.NoncurrentVersionExpiration.NoncurrentDays),
+		NewerNoncurrentVersions:            rule.NoncurrentVersionExpiration.NewerNoncurrentVersions,
+		AbortIncompleteMultipartUploadDays: int(rule.AbortIncompleteMultipartUpload.DaysAfterInitiation),
+		HasUnsupportedSettings:             unsupported,
 	}
 }
 

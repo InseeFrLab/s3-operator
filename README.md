@@ -208,6 +208,26 @@ spec:
   # Following S3 semantics, once enabled, versioning can only be suspended, never fully disabled.
   # https://docs.aws.amazon.com/AmazonS3/latest/userguide/Versioning.html
   # versioning: Enabled
+
+  # Optional, lifecycle rules of the bucket.
+  # When unset, the operator does not manage the lifecycle configuration and leaves the bucket as is.
+  # When set, the operator owns the whole configuration: rules added outside of the CR are removed,
+  # and an empty list ("rules: []") removes the lifecycle configuration from the bucket.
+  # https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lifecycle-mgmt.html
+  # lifecycle:
+  #   rules:
+  #     # Keep noncurrent versions 30 days, and at least the 3 most recent ones (versioned buckets)
+  #     - id: noncurrent-versions
+  #       noncurrentVersionExpirationDays: 30
+  #       newerNoncurrentVersions: 3
+  #       # Remove delete markers left without any noncurrent version
+  #       expiredObjectDeleteMarker: true
+  #     # Expire objects under tmp/ after 7 days, abort incomplete multipart uploads after 1 day
+  #     - id: tmp
+  #       prefix: tmp/
+  #       status: Enabled # or Disabled, defaults to Enabled
+  #       expirationDays: 7
+  #       abortIncompleteMultipartUploadDays: 1
   
 
 ```

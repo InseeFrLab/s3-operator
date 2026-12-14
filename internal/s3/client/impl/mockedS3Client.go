@@ -88,6 +88,18 @@ func (mockedS3Provider *MockedS3Client) SetBucketVersioning(name string, status 
 	return nil
 }
 
+func (mockedS3Provider *MockedS3Client) GetBucketLifecycle(name string) ([]s3client.LifecycleRule, error) {
+	s3Logger := ctrl.Log.WithValues("logger", "s3ClientImplMocked")
+	s3Logger.Info("getting lifecycle configuration on bucket", "bucket", name)
+	return nil, nil
+}
+
+func (mockedS3Provider *MockedS3Client) SetBucketLifecycle(name string, rules []s3client.LifecycleRule) error {
+	s3Logger := ctrl.Log.WithValues("logger", "s3ClientImplMocked")
+	s3Logger.Info("setting lifecycle configuration on bucket", "bucket", name, "rules", len(rules))
+	return nil
+}
+
 func (mockedS3Provider *MockedS3Client) GetPolicyInfo(name string) (*madmin.PolicyInfo, error) {
 	s3Logger := ctrl.Log.WithValues("logger", "s3ClientImplMocked")
 	s3Logger.Info("retrieving policy info", "policy", name)

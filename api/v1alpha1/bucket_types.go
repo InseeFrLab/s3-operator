@@ -54,6 +54,12 @@ type BucketSpec struct {
 	// +kubebuilder:validation:Optional
 	// +kubebuilder:validation:Enum=Enabled;Suspended
 	Versioning BucketVersioning `json:"versioning,omitempty"`
+
+	// Lifecycle configuration of the bucket. When unset, the operator does not manage the lifecycle configuration.
+	// When set, the operator owns the whole configuration: rules added outside of the CR are removed,
+	// and an empty rule list removes the lifecycle configuration from the bucket.
+	// +kubebuilder:validation:Optional
+	Lifecycle *BucketLifecycle `json:"lifecycle,omitempty"`
 }
 
 // BucketVersioning is the versioning state of a bucket, as defined by the S3 API
@@ -63,6 +69,73 @@ type BucketVersioning string
 const (
 	BucketVersioningEnabled   BucketVersioning = "Enabled"
 	BucketVersioningSuspended BucketVersioning = "Suspended"
+)
+
+// BucketLifecycle is the lifecycle configuration of a bucket, as defined by the S3 API
+// See https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lifecycle-mgmt.html
+type BucketLifecycle struct {
+	// Lifecycle rules of the bucket. An empty list removes the lifecycle configuration from the bucket.
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxItems=1000
+	// +listType=map
+	// +listMapKey=id
+	Rules []BucketLifecycleRule `json:"rules,omitempty"`
+}
+
+// BucketLifecycleRule is a lifecycle rule, applied to the objects of the bucket matching its prefix
+// +kubebuilder:validation:XValidation:rule="has(self.expirationDays) || has(self.noncurrentVersionExpirationDays) || has(self.abortIncompleteMultipartUploadDays) || (has(self.expiredObjectDeleteMarker) && self.expiredObjectDeleteMarker)",message="a lifecycle rule needs at least one action"
+// +kubebuilder:validation:XValidation:rule="!(has(self.expirationDays) && has(self.expiredObjectDeleteMarker) && self.expiredObjectDeleteMarker)",message="expirationDays and expiredObjectDeleteMarker cannot be combined in the same rule"
+// +kubebuilder:validation:XValidation:rule="!has(self.newerNoncurrentVersions) || has(self.noncurrentVersionExpirationDays)",message="newerNoncurrentVersions requires noncurrentVersionExpirationDays"
+type BucketLifecycleRule struct {
+	// Unique identifier of the rule
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=255
+	ID string `json:"id"`
+
+	// Whether the rule is applied
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Enum=Enabled;Disabled
+	// +kubebuilder:default=Enabled
+	Status BucketLifecycleRuleStatus `json:"status,omitempty"`
+
+	// Prefix of the objects the rule applies to. When empty, the rule applies to every object of the bucket
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:MaxLength=1024
+	Prefix string `json:"prefix,omitempty"`
+
+	// Number of days after creation before the current version of an object expires.
+	// On a versioned bucket, expiring the current version adds a delete marker.
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Minimum=1
+	ExpirationDays *int32 `json:"expirationDays,omitempty"`
+
+	// Remove the delete markers left without any noncurrent version (versioned buckets)
+	// +kubebuilder:validation:Optional
+	ExpiredObjectDeleteMarker bool `json:"expiredObjectDeleteMarker,omitempty"`
+
+	// Number of days after an object version becomes noncurrent before it is deleted (versioned buckets)
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Minimum=1
+	NoncurrentVersionExpirationDays *int32 `json:"noncurrentVersionExpirationDays,omitempty"`
+
+	// Number of most recent noncurrent versions to keep regardless of noncurrentVersionExpirationDays
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Minimum=1
+	NewerNoncurrentVersions *int32 `json:"newerNoncurrentVersions,omitempty"`
+
+	// Number of days after initiation before an incomplete multipart upload is aborted
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Minimum=1
+	AbortIncompleteMultipartUploadDays *int32 `json:"abortIncompleteMultipartUploadDays,omitempty"`
+}
+
+// BucketLifecycleRuleStatus is the status of a lifecycle rule, as defined by the S3 API
+type BucketLifecycleRuleStatus string
+
+const (
+	BucketLifecycleRuleEnabled  BucketLifecycleRuleStatus = "Enabled"
+	BucketLifecycleRuleDisabled BucketLifecycleRuleStatus = "Disabled"
 )
 
 // BucketStatus defines the observed state of Bucket

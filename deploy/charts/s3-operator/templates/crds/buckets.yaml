@@ -44,6 +44,85 @@ spec:
           spec:
             description: BucketSpec defines the desired state of Bucket
             properties:
+              lifecycle:
+                description: |-
+                  Lifecycle configuration of the bucket. When unset, the operator does not manage the lifecycle configuration.
+                  When set, the operator owns the whole configuration: rules added outside of the CR are removed,
+                  and an empty rule list removes the lifecycle configuration from the bucket.
+                properties:
+                  rules:
+                    description: Lifecycle rules of the bucket. An empty list removes
+                      the lifecycle configuration from the bucket.
+                    items:
+                      description: BucketLifecycleRule is a lifecycle rule, applied
+                        to the objects of the bucket matching its prefix
+                      properties:
+                        abortIncompleteMultipartUploadDays:
+                          description: Number of days after initiation before an incomplete
+                            multipart upload is aborted
+                          format: int32
+                          minimum: 1
+                          type: integer
+                        expirationDays:
+                          description: |-
+                            Number of days after creation before the current version of an object expires.
+                            On a versioned bucket, expiring the current version adds a delete marker.
+                          format: int32
+                          minimum: 1
+                          type: integer
+                        expiredObjectDeleteMarker:
+                          description: Remove the delete markers left without any
+                            noncurrent version (versioned buckets)
+                          type: boolean
+                        id:
+                          description: Unique identifier of the rule
+                          maxLength: 255
+                          minLength: 1
+                          type: string
+                        newerNoncurrentVersions:
+                          description: Number of most recent noncurrent versions to
+                            keep regardless of noncurrentVersionExpirationDays
+                          format: int32
+                          minimum: 1
+                          type: integer
+                        noncurrentVersionExpirationDays:
+                          description: Number of days after an object version becomes
+                            noncurrent before it is deleted (versioned buckets)
+                          format: int32
+                          minimum: 1
+                          type: integer
+                        prefix:
+                          description: Prefix of the objects the rule applies to.
+                            When empty, the rule applies to every object of the bucket
+                          maxLength: 1024
+                          type: string
+                        status:
+                          default: Enabled
+                          description: Whether the rule is applied
+                          enum:
+                          - Enabled
+                          - Disabled
+                          type: string
+                      required:
+                      - id
+                      type: object
+                      x-kubernetes-validations:
+                      - message: a lifecycle rule needs at least one action
+                        rule: has(self.expirationDays) || has(self.noncurrentVersionExpirationDays)
+                          || has(self.abortIncompleteMultipartUploadDays) || (has(self.expiredObjectDeleteMarker)
+                          && self.expiredObjectDeleteMarker)
+                      - message: expirationDays and expiredObjectDeleteMarker cannot
+                          be combined in the same rule
+                        rule: '!(has(self.expirationDays) && has(self.expiredObjectDeleteMarker)
+                          && self.expiredObjectDeleteMarker)'
+                      - message: newerNoncurrentVersions requires noncurrentVersionExpirationDays
+                        rule: '!has(self.newerNoncurrentVersions) || has(self.noncurrentVersionExpirationDays)'
+                    maxItems: 1000
+                    type: array
+                    x-kubernetes-list-map-keys:
+                    - id
+                    x-kubernetes-list-type: map
+                type: object
               name:
                 description: Name of the bucket
                 type: string

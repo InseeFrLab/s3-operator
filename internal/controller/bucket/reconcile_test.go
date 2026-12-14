@@ -31,7 +31,9 @@ import (
 
 	s3v1alpha1 "github.com/InseeFrLab/s3-operator/api/v1alpha1"
 	bucket_controller "github.com/InseeFrLab/s3-operator/internal/controller/bucket"
+	s3client "github.com/InseeFrLab/s3-operator/internal/s3/client"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 )
 
 func TestHandleCreate(t *testing.T) {
@@ -207,5 +209,103 @@ func TestVersioning(t *testing.T) {
 	t.Run("does not manage versioning when unset", func(t *testing.T) {
 		reconcileBucket(t, unmanagedBucket)
 		testUtils.S3Client.AssertNotCalled(t, "GetBucketVersioning", "existing-bucket")
+	})
+}
+
+func TestLifecycle(t *testing.T) {
+	// Set up a logger before running tests
+	log.SetLogger(zap.New(zap.UseDevMode(true)))
+
+	int32Ptr := func(value int32) *int32 { return &value }
+	// CR form of TestUtils.LifecycleTestRules, in another order
+	specRules := []s3v1alpha1.BucketLifecycleRule{
+		{
+			ID:                                 "tmp",
+			Prefix:                             "tmp/",
+			ExpirationDays:                     int32Ptr(7),
+			AbortIncompleteMultipartUploadDays: int32Ptr(1),
+		},
+		{
+			ID:                              "noncurrent",
+			Status:                          s3v1alpha1.BucketLifecycleRuleEnabled,
+			NoncurrentVersionExpirationDays: int32Ptr(30),
+			NewerNoncurrentVersions:         int32Ptr(3),
+		},
+	}
+	newBucket := func(name string, lifecycle *s3v1alpha1.BucketLifecycle, finalizers []string) *s3v1alpha1.Bucket {
+		return &s3v1alpha1.Bucket{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:       name,
+				Namespace:  "default",
+				Generation: 1,
+				Finalizers: finalizers,
+			},
+			Spec: s3v1alpha1.BucketSpec{
+				Name:          name,
+				S3InstanceRef: "s3-operator/default",
+				Quota:         s3v1alpha1.Quota{Default: *resource.NewQuantity(int64(10), resource.BinarySI)},
+				Lifecycle:     lifecycle,
+			},
+		}
+	}
+	finalizers := []string{"s3.onyxia.sh/finalizer"}
+	newLifecycleBucket := newBucket("lifecycle-bucket", &s3v1alpha1.BucketLifecycle{Rules: specRules}, nil)
+	inSyncBucket := newBucket("existing-lifecycle-bucket", &s3v1alpha1.BucketLifecycle{Rules: specRules}, finalizers)
+	driftedBucket := newBucket(
+		"existing-lifecycle-drifted-bucket", &s3v1alpha1.BucketLifecycle{Rules: specRules}, finalizers,
+	)
+	clearedBucket := newBucket("existing-lifecycle-cleared-bucket", &s3v1alpha1.BucketLifecycle{}, finalizers)
+	unmanagedBucket := newBucket("existing-bucket", nil, finalizers)
+
+	// Add mock for s3Factory and client
+	testUtils := TestUtils.NewTestUtils()
+	testUtils.SetupMockedS3FactoryAndClient()
+	s3instanceResource, secretResource := testUtils.GenerateBasicS3InstanceAndSecret()
+	testUtils.SetupClient([]client.Object{
+		s3instanceResource, secretResource,
+		newLifecycleBucket, inSyncBucket, driftedBucket, clearedBucket, unmanagedBucket,
+	})
+
+	// Create the reconciler
+	reconciler := &bucket_controller.BucketReconciler{
+		Client:    testUtils.Client,
+		Scheme:    testUtils.Client.Scheme(),
+		S3factory: testUtils.S3Factory,
+	}
+
+	reconcileBucket := func(t *testing.T, bucket *s3v1alpha1.Bucket) {
+		req := ctrl.Request{NamespacedName: types.NamespacedName{Name: bucket.Name, Namespace: bucket.Namespace}}
+		_, err := reconciler.Reconcile(context.TODO(), req)
+		assert.NoError(t, err)
+	}
+
+	t.Run("sets lifecycle rules on bucket creation", func(t *testing.T) {
+		reconcileBucket(t, newLifecycleBucket)
+		testUtils.S3Client.AssertCalled(t, "SetBucketLifecycle", "lifecycle-bucket", TestUtils.LifecycleTestRules)
+	})
+
+	t.Run("leaves lifecycle untouched when already in the desired state", func(t *testing.T) {
+		reconcileBucket(t, inSyncBucket)
+		testUtils.S3Client.AssertCalled(t, "GetBucketLifecycle", "existing-lifecycle-bucket")
+		testUtils.S3Client.AssertNotCalled(t, "SetBucketLifecycle", "existing-lifecycle-bucket", mock.Anything)
+	})
+
+	t.Run("rewrites lifecycle holding settings the CR cannot express", func(t *testing.T) {
+		reconcileBucket(t, driftedBucket)
+		testUtils.S3Client.AssertCalled(
+			t, "SetBucketLifecycle", "existing-lifecycle-drifted-bucket", TestUtils.LifecycleTestRules,
+		)
+	})
+
+	t.Run("removes lifecycle configuration when the rule list is empty", func(t *testing.T) {
+		reconcileBucket(t, clearedBucket)
+		testUtils.S3Client.AssertCalled(
+			t, "SetBucketLifecycle", "existing-lifecycle-cleared-bucket", []s3client.LifecycleRule{},
+		)
+	})
+
+	t.Run("does not manage lifecycle when unset", func(t *testing.T) {
+		reconcileBucket(t, unmanagedBucket)
+		testUtils.S3Client.AssertNotCalled(t, "GetBucketLifecycle", "existing-bucket")
 	})
 }

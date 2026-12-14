@@ -39,6 +39,21 @@ type S3Config struct {
 	PathStyle             bool
 }
 
+// LifecycleRule is a provider-agnostic bucket lifecycle rule. Zero values mean "not set".
+type LifecycleRule struct {
+	ID                                 string
+	Enabled                            bool
+	Prefix                             string
+	ExpirationDays                     int
+	ExpiredObjectDeleteMarker          bool
+	NoncurrentVersionExpirationDays    int
+	NewerNoncurrentVersions            int
+	AbortIncompleteMultipartUploadDays int
+	// HasUnsupportedSettings is true when the rule read from the S3 server holds settings
+	// that cannot be expressed by this struct (tags, transitions, dates, object sizes...)
+	HasUnsupportedSettings bool
+}
+
 type S3Client interface {
 	BucketExists(name string) (bool, error)
 	CreateBucket(name string) error
@@ -52,6 +67,10 @@ type S3Client interface {
 	GetBucketVersioning(name string) (string, error)
 	// SetBucketVersioning sets the bucket versioning status to "Enabled" or "Suspended"
 	SetBucketVersioning(name string, status string) error
+	// GetBucketLifecycle returns the lifecycle rules of the bucket, or nil if it has no lifecycle configuration
+	GetBucketLifecycle(name string) ([]LifecycleRule, error)
+	// SetBucketLifecycle replaces the lifecycle configuration of the bucket. An empty rule list removes it
+	SetBucketLifecycle(name string, rules []LifecycleRule) error
 	// see comment in [minioS3Client.go] regarding the absence of a PolicyExists method
 	// PolicyExists(name string) (bool, error)
 	PolicyExist(name string) (bool, error)

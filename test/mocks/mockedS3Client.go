@@ -86,6 +86,20 @@ func (mockedS3Provider *MockedS3Client) SetQuota(name string, quota int64) error
 	return args.Error(0)
 }
 
+func (mockedS3Provider *MockedS3Client) GetBucketVersioning(name string) (string, error) {
+	s3Logger := ctrl.Log.WithValues("logger", "mockedS3Client")
+	s3Logger.Info("getting versioning status on bucket", "bucket", name)
+	args := mockedS3Provider.Called(name)
+	return args.String(0), args.Error(1)
+}
+
+func (mockedS3Provider *MockedS3Client) SetBucketVersioning(name string, status string) error {
+	s3Logger := ctrl.Log.WithValues("logger", "mockedS3Client")
+	s3Logger.Info("setting versioning status on bucket", "bucket", name, "status", status)
+	args := mockedS3Provider.Called(name, status)
+	return args.Error(0)
+}
+
 func (mockedS3Provider *MockedS3Client) GetPolicyInfo(name string) (*madmin.PolicyInfo, error) {
 	s3Logger := ctrl.Log.WithValues("logger", "mockedS3Client")
 	s3Logger.Info("retrieving policy info", "policy", name)

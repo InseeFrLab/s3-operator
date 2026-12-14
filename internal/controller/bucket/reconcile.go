@@ -22,6 +22,7 @@ import (
 	"time"
 
 	s3v1alpha1 "github.com/InseeFrLab/s3-operator/api/v1alpha1"
+	s3client "github.com/InseeFrLab/s3-operator/internal/s3/client"
 
 	k8sapierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -342,6 +343,26 @@ func (r *BucketReconciler) handleUpdate(
 		}
 	}
 
+	// Aligning the versioning status of the bucket with the CR's spec
+	if message, err := reconcileVersioning(s3Client, bucketResource); err != nil {
+		logger.Error(
+			err,
+			"An error occurred while reconciling versioning for bucket ressource",
+			"bucketName",
+			bucketResource.Spec.Name,
+			"NamespacedName",
+			req.Namespace,
+		)
+		return r.SetReconciledCondition(
+			ctx,
+			req,
+			bucketResource,
+			s3v1alpha1.Unreachable,
+			message,
+			err,
+		)
+	}
+
 	// For every path on the custom resource's spec, we check the path actually
 	// exists on the bucket on the S3 server, and create it if it doesn't
 	// TODO ? : the way this is naively implemented, it's probably costly. Maybe
@@ -506,6 +527,26 @@ func (r *BucketReconciler) handleCreation(
 		)
 	}
 
+	// Setting versioning
+	if message, err := reconcileVersioning(s3Client, bucketResource); err != nil {
+		logger.Error(
+			err,
+			"An error occurred while setting versioning for bucket ressource",
+			"bucketName",
+			bucketResource.Spec.Name,
+			"NamespacedName",
+			req.Namespace,
+		)
+		return r.SetReconciledCondition(
+			ctx,
+			req,
+			bucketResource,
+			s3v1alpha1.Unreachable,
+			message,
+			err,
+		)
+	}
+
 	// Path creation
 	for _, pathInCr := range bucketResource.Spec.Paths {
 		err = s3Client.CreatePath(bucketResource.Spec.Name, pathInCr)
@@ -539,4 +580,35 @@ func (r *BucketReconciler) handleCreation(
 		"Bucket reconciled",
 		nil,
 	)
+}
+
+// reconcileVersioning aligns the versioning status of the bucket on the S3 server with the CR's spec.
+// It is a no-op when spec.versioning is unset, so that the versioning of existing buckets is left untouched.
+// On failure, it returns a message suitable for the Reconciled condition along with the error.
+func reconcileVersioning(
+	s3Client s3client.S3Client,
+	bucketResource *s3v1alpha1.Bucket,
+) (string, error) {
+	desiredVersioning := string(bucketResource.Spec.Versioning)
+	if desiredVersioning == "" {
+		return "", nil
+	}
+
+	effectiveVersioning, err := s3Client.GetBucketVersioning(bucketResource.Spec.Name)
+	if err != nil {
+		return "Checking versioning has failed", err
+	}
+
+	if effectiveVersioning != desiredVersioning {
+		err = s3Client.SetBucketVersioning(bucketResource.Spec.Name, desiredVersioning)
+		if err != nil {
+			return fmt.Sprintf(
+				"The versioning update (%q => %q) has failed",
+				effectiveVersioning,
+				desiredVersioning,
+			), err
+		}
+	}
+
+	return "", nil
 }

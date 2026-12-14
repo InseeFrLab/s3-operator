@@ -48,7 +48,22 @@ type BucketSpec struct {
 	// Quota to apply to the bucket
 	// +kubebuilder:validation:Required
 	Quota Quota `json:"quota"`
+
+	// Versioning state of the bucket. When unset, the operator does not manage versioning.
+	// Once enabled, versioning can only be suspended, never fully disabled (S3 semantics).
+	// +kubebuilder:validation:Optional
+	// +kubebuilder:validation:Enum=Enabled;Suspended
+	Versioning BucketVersioning `json:"versioning,omitempty"`
 }
+
+// BucketVersioning is the versioning state of a bucket, as defined by the S3 API
+// See https://docs.aws.amazon.com/AmazonS3/latest/userguide/Versioning.html
+type BucketVersioning string
+
+const (
+	BucketVersioningEnabled   BucketVersioning = "Enabled"
+	BucketVersioningSuspended BucketVersioning = "Suspended"
+)
 
 // BucketStatus defines the observed state of Bucket
 type BucketStatus struct {

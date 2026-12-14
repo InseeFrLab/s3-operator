@@ -82,6 +82,14 @@ spec:
                 x-kubernetes-validations:
                 - message: s3InstanceRef is immutable
                   rule: self == oldSelf
+              versioning:
+                description: |-
+                  Versioning state of the bucket. When unset, the operator does not manage versioning.
+                  Once enabled, versioning can only be suspended, never fully disabled (S3 semantics).
+                enum:
+                - Enabled
+                - Suspended
+                type: string
             required:
             - name
             - quota

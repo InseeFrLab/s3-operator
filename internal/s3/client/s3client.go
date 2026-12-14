@@ -48,6 +48,10 @@ type S3Client interface {
 	DeletePath(bucketname string, path string) error
 	GetQuota(name string) (int64, error)
 	SetQuota(name string, quota int64) error
+	// GetBucketVersioning returns the bucket versioning status: "Enabled", "Suspended", or "" if never enabled
+	GetBucketVersioning(name string) (string, error)
+	// SetBucketVersioning sets the bucket versioning status to "Enabled" or "Suspended"
+	SetBucketVersioning(name string, status string) error
 	// see comment in [minioS3Client.go] regarding the absence of a PolicyExists method
 	// PolicyExists(name string) (bool, error)
 	PolicyExist(name string) (bool, error)

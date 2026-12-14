@@ -140,3 +140,72 @@ func TestHandleUpdate(t *testing.T) {
 		assert.NoError(t, err)
 	})
 }
+
+func TestVersioning(t *testing.T) {
+	// Set up a logger before running tests
+	log.SetLogger(zap.New(zap.UseDevMode(true)))
+
+	newBucket := func(name string, versioning s3v1alpha1.BucketVersioning, finalizers []string) *s3v1alpha1.Bucket {
+		return &s3v1alpha1.Bucket{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:       name,
+				Namespace:  "default",
+				Generation: 1,
+				Finalizers: finalizers,
+			},
+			Spec: s3v1alpha1.BucketSpec{
+				Name:          name,
+				S3InstanceRef: "s3-operator/default",
+				Quota:         s3v1alpha1.Quota{Default: *resource.NewQuantity(int64(10), resource.BinarySI)},
+				Versioning:    versioning,
+			},
+		}
+	}
+	finalizers := []string{"s3.onyxia.sh/finalizer"}
+	versionedBucket := newBucket("versioned-bucket", s3v1alpha1.BucketVersioningEnabled, nil)
+	inSyncBucket := newBucket("existing-versioned-bucket", s3v1alpha1.BucketVersioningEnabled, finalizers)
+	driftedBucket := newBucket("existing-drifted-bucket", s3v1alpha1.BucketVersioningSuspended, finalizers)
+	unmanagedBucket := newBucket("existing-bucket", "", finalizers)
+
+	// Add mock for s3Factory and client
+	testUtils := TestUtils.NewTestUtils()
+	testUtils.SetupMockedS3FactoryAndClient()
+	s3instanceResource, secretResource := testUtils.GenerateBasicS3InstanceAndSecret()
+	testUtils.SetupClient([]client.Object{
+		s3instanceResource, secretResource, versionedBucket, inSyncBucket, driftedBucket, unmanagedBucket,
+	})
+
+	// Create the reconciler
+	reconciler := &bucket_controller.BucketReconciler{
+		Client:    testUtils.Client,
+		Scheme:    testUtils.Client.Scheme(),
+		S3factory: testUtils.S3Factory,
+	}
+
+	reconcileBucket := func(t *testing.T, bucket *s3v1alpha1.Bucket) {
+		req := ctrl.Request{NamespacedName: types.NamespacedName{Name: bucket.Name, Namespace: bucket.Namespace}}
+		_, err := reconciler.Reconcile(context.TODO(), req)
+		assert.NoError(t, err)
+	}
+
+	t.Run("enables versioning on bucket creation", func(t *testing.T) {
+		reconcileBucket(t, versionedBucket)
+		testUtils.S3Client.AssertCalled(t, "SetBucketVersioning", "versioned-bucket", "Enabled")
+	})
+
+	t.Run("leaves versioning untouched when already in the desired state", func(t *testing.T) {
+		reconcileBucket(t, inSyncBucket)
+		testUtils.S3Client.AssertCalled(t, "GetBucketVersioning", "existing-versioned-bucket")
+		testUtils.S3Client.AssertNotCalled(t, "SetBucketVersioning", "existing-versioned-bucket", "Enabled")
+	})
+
+	t.Run("corrects versioning drift on existing bucket", func(t *testing.T) {
+		reconcileBucket(t, driftedBucket)
+		testUtils.S3Client.AssertCalled(t, "SetBucketVersioning", "existing-drifted-bucket", "Suspended")
+	})
+
+	t.Run("does not manage versioning when unset", func(t *testing.T) {
+		reconcileBucket(t, unmanagedBucket)
+		testUtils.S3Client.AssertNotCalled(t, "GetBucketVersioning", "existing-bucket")
+	})
+}

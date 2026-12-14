@@ -34,6 +34,7 @@ import (
 
 type TestUtils struct {
 	S3Factory s3factory.S3Factory
+	S3Client  *mocks.MockedS3Client
 	Client    client.Client
 }
 
@@ -125,6 +126,22 @@ func (t *TestUtils) SetupMockedS3FactoryAndClient() {
 
 	mockedS3Client.On("DeleteUser", "existing-valid-user").Return(nil)
 
+	// Versioning: new bucket with versioning enabled
+	mockedS3Client.On("BucketExists", "versioned-bucket").Return(false, nil)
+	mockedS3Client.On("CreateBucket", "versioned-bucket").Return(nil)
+	mockedS3Client.On("SetQuota", "versioned-bucket", int64(10)).Return(nil)
+	mockedS3Client.On("GetBucketVersioning", "versioned-bucket").Return("", nil)
+	mockedS3Client.On("SetBucketVersioning", "versioned-bucket", "Enabled").Return(nil)
+	// Versioning: existing bucket already in the desired state
+	mockedS3Client.On("BucketExists", "existing-versioned-bucket").Return(true, nil)
+	mockedS3Client.On("GetQuota", "existing-versioned-bucket").Return(10, nil)
+	mockedS3Client.On("GetBucketVersioning", "existing-versioned-bucket").Return("Enabled", nil)
+	// Versioning: existing bucket drifted from the desired state
+	mockedS3Client.On("BucketExists", "existing-drifted-bucket").Return(true, nil)
+	mockedS3Client.On("GetQuota", "existing-drifted-bucket").Return(10, nil)
+	mockedS3Client.On("GetBucketVersioning", "existing-drifted-bucket").Return("Enabled", nil)
+	mockedS3Client.On("SetBucketVersioning", "existing-drifted-bucket", "Suspended").Return(nil)
+
 	mockedInvalidS3Client := mocks.NewMockedS3Client(s3client.S3Config{})
 	mockedInvalidS3Client.On("BucketExists", "test-bucket").Return(false, nil)
 	mockedInvalidS3Client.On("CreateBucket", "test-bucket").Return(nil)
@@ -141,6 +158,7 @@ func (t *TestUtils) SetupMockedS3FactoryAndClient() {
 	})).Return(mockedInvalidS3Client, nil)
 
 	t.S3Factory = mockedS3factory
+	t.S3Client = mockedS3Client
 }
 
 func (t *TestUtils) SetupDefaultS3instance() *s3v1alpha1.S3Instance {

@@ -315,6 +315,30 @@ func (minioS3Client *MinioS3Client) SetQuota(name string, quota int64) error {
 	return err
 }
 
+func (minioS3Client *MinioS3Client) GetBucketVersioning(name string) (string, error) {
+	s3Logger := ctrl.Log.WithValues("logger", "s3clientimplminio")
+	s3Logger.Info("getting versioning status on bucket", "bucket", name)
+	versioningConfig, err := minioS3Client.client.GetBucketVersioning(context.Background(), name)
+	if err != nil {
+		s3Logger.Error(err, "error while getting versioning status on bucket", "bucket", name)
+		return "", err
+	}
+	return versioningConfig.Status, nil
+}
+
+func (minioS3Client *MinioS3Client) SetBucketVersioning(name string, status string) error {
+	s3Logger := ctrl.Log.WithValues("logger", "s3clientimplminio")
+	s3Logger.Info("setting versioning status on bucket", "bucket", name, "status", status)
+	switch status {
+	case minio.Enabled:
+		return minioS3Client.client.EnableVersioning(context.Background(), name)
+	case minio.Suspended:
+		return minioS3Client.client.SuspendVersioning(context.Background(), name)
+	default:
+		return fmt.Errorf("unsupported versioning status [%s] for bucket [%s]", status, name)
+	}
+}
+
 // //////////////////
 // Policy methods //
 // //////////////////

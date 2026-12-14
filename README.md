@@ -26,7 +26,7 @@ At its heart, the operator revolves around CRDs that match S3 resources :
 
 The custom resources based on these CRDs are a somewhat simplified projection of the real S3 resources. From the operator's point of view : 
 
-- A `Bucket` CR matches a S3 bucket, and only has a name, a quota (actually two, [see Bucket example in *Usage* section below](#bucket)), and optionally, a set of paths
+- A `Bucket` CR matches a S3 bucket, and only has a name, a quota (actually two, [see Bucket example in *Usage* section below](#bucket)), and optionally, a set of paths and a versioning state
 - A `Policy` CR matches a "canned" policy (not a bucket policy, but a global one, that can be attached to a user), and has a name, and its actual content (IAM JSON)
 - A `Path` CR matches a set of paths inside of a policy. This is akin to the `paths` property of the `Bucket` CRD, except `Path` is not responsible for Bucket creation. 
 - A `S3User` CR matches a user in the s3 server, and has a name, a set of policy and a set of group.
@@ -202,6 +202,12 @@ spec:
   
   # Optionnal, let empty if you have configured the default s3 else use an existing s3Instance
   s3InstanceRef: "s3-default-instance"
+
+  # Optional, versioning state of the bucket: "Enabled" or "Suspended".
+  # When unset, the operator does not manage versioning and leaves the bucket as is.
+  # Following S3 semantics, once enabled, versioning can only be suspended, never fully disabled.
+  # https://docs.aws.amazon.com/AmazonS3/latest/userguide/Versioning.html
+  # versioning: Enabled
   
 
 ```

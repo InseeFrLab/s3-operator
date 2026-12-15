@@ -18,6 +18,7 @@ package user_controller
 
 import (
 	"context"
+	"time"
 
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
@@ -129,7 +130,7 @@ func (r *S3UserReconciler) handleDeletion(
 				"NamespacedName",
 				req.Namespace,
 			)
-			return ctrl.Result{Requeue: true}, nil
+			return ctrl.Result{RequeueAfter: time.Second}, nil
 		}
 
 		// Unsure why the behavior is different to that of bucket/policy/path controllers, but it appears

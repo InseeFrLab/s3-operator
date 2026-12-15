@@ -19,6 +19,7 @@ package path_controller
 import (
 	"context"
 	"fmt"
+	"time"
 
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
@@ -66,7 +67,7 @@ func (r *PathReconciler) handleDeletion(
 				"NamespacedName",
 				req.Namespace,
 			)
-			return ctrl.Result{Requeue: true}, nil
+			return ctrl.Result{RequeueAfter: time.Second}, nil
 		}
 
 		// Let's re-fetch the S3Instance Custom Resource after removing the finalizer

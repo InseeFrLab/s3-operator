@@ -19,6 +19,7 @@ package path_controller
 import (
 	"context"
 	"fmt"
+	"time"
 
 	k8sapierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -110,7 +111,7 @@ func (r *PathReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 				"Failed to add finalizer into pathResource",
 				"pathResourceName",
 				pathResource.Name, "NamespacedName", req.Namespace)
-			return ctrl.Result{Requeue: true}, nil
+			return ctrl.Result{RequeueAfter: time.Second}, nil
 		}
 
 		if err := r.Update(ctx, pathResource); err != nil {

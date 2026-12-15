@@ -19,6 +19,7 @@ package s3instance_controller
 import (
 	"context"
 	"fmt"
+	"time"
 
 	k8sapierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -111,7 +112,7 @@ func (r *S3InstanceReconciler) Reconcile(
 				"NamespacedName",
 				req.Namespace,
 			)
-			return ctrl.Result{Requeue: true}, nil
+			return ctrl.Result{RequeueAfter: time.Second}, nil
 		}
 
 		if err = r.Update(ctx, s3InstanceResource); err != nil {

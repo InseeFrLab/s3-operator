@@ -24,10 +24,6 @@ jobs:
           go-version-file: go.mod
       - name: Run linter
         uses: golangci/golangci-lint-action@v8
-        with:
-          # Pinned: an unpinned linter picks up new checks on each release and breaks CI unrelated to the change
-          # https://github.com/golangci/golangci-lint-action#version
-          version: v2.16.0
       - name: Install dependencies
         run: go mod download
       - name: Test with Go

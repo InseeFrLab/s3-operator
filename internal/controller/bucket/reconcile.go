@@ -19,9 +19,12 @@ package bucket_controller
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	s3v1alpha1 "github.com/InseeFrLab/s3-operator/api/v1alpha1"
+	s3client "github.com/InseeFrLab/s3-operator/internal/s3/client"
 
 	k8sapierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -342,6 +345,46 @@ func (r *BucketReconciler) handleUpdate(
 		}
 	}
 
+	// Aligning the versioning status of the bucket with the CR's spec
+	if message, err := reconcileVersioning(s3Client, bucketResource); err != nil {
+		logger.Error(
+			err,
+			"An error occurred while reconciling versioning for bucket ressource",
+			"bucketName",
+			bucketResource.Spec.Name,
+			"NamespacedName",
+			req.Namespace,
+		)
+		return r.SetReconciledCondition(
+			ctx,
+			req,
+			bucketResource,
+			s3v1alpha1.Unreachable,
+			message,
+			err,
+		)
+	}
+
+	// Aligning the lifecycle configuration of the bucket with the CR's spec
+	if message, err := reconcileLifecycle(s3Client, bucketResource); err != nil {
+		logger.Error(
+			err,
+			"An error occurred while reconciling lifecycle for bucket ressource",
+			"bucketName",
+			bucketResource.Spec.Name,
+			"NamespacedName",
+			req.Namespace,
+		)
+		return r.SetReconciledCondition(
+			ctx,
+			req,
+			bucketResource,
+			s3v1alpha1.Unreachable,
+			message,
+			err,
+		)
+	}
+
 	// For every path on the custom resource's spec, we check the path actually
 	// exists on the bucket on the S3 server, and create it if it doesn't
 	// TODO ? : the way this is naively implemented, it's probably costly. Maybe
@@ -506,6 +549,46 @@ func (r *BucketReconciler) handleCreation(
 		)
 	}
 
+	// Setting versioning
+	if message, err := reconcileVersioning(s3Client, bucketResource); err != nil {
+		logger.Error(
+			err,
+			"An error occurred while setting versioning for bucket ressource",
+			"bucketName",
+			bucketResource.Spec.Name,
+			"NamespacedName",
+			req.Namespace,
+		)
+		return r.SetReconciledCondition(
+			ctx,
+			req,
+			bucketResource,
+			s3v1alpha1.Unreachable,
+			message,
+			err,
+		)
+	}
+
+	// Setting lifecycle
+	if message, err := reconcileLifecycle(s3Client, bucketResource); err != nil {
+		logger.Error(
+			err,
+			"An error occurred while setting lifecycle for bucket ressource",
+			"bucketName",
+			bucketResource.Spec.Name,
+			"NamespacedName",
+			req.Namespace,
+		)
+		return r.SetReconciledCondition(
+			ctx,
+			req,
+			bucketResource,
+			s3v1alpha1.Unreachable,
+			message,
+			err,
+		)
+	}
+
 	// Path creation
 	for _, pathInCr := range bucketResource.Spec.Paths {
 		err = s3Client.CreatePath(bucketResource.Spec.Name, pathInCr)
@@ -539,4 +622,101 @@ func (r *BucketReconciler) handleCreation(
 		"Bucket reconciled",
 		nil,
 	)
+}
+
+// reconcileVersioning aligns the versioning status of the bucket on the S3 server with the CR's spec.
+// It is a no-op when spec.versioning is unset, so that the versioning of existing buckets is left untouched.
+// On failure, it returns a message suitable for the Reconciled condition along with the error.
+func reconcileVersioning(
+	s3Client s3client.S3Client,
+	bucketResource *s3v1alpha1.Bucket,
+) (string, error) {
+	desiredVersioning := string(bucketResource.Spec.Versioning)
+	if desiredVersioning == "" {
+		return "", nil
+	}
+
+	effectiveVersioning, err := s3Client.GetBucketVersioning(bucketResource.Spec.Name)
+	if err != nil {
+		return "Checking versioning has failed", err
+	}
+
+	if effectiveVersioning != desiredVersioning {
+		err = s3Client.SetBucketVersioning(bucketResource.Spec.Name, desiredVersioning)
+		if err != nil {
+			return fmt.Sprintf(
+				"The versioning update (%q => %q) has failed",
+				effectiveVersioning,
+				desiredVersioning,
+			), err
+		}
+	}
+
+	return "", nil
+}
+
+// reconcileLifecycle aligns the lifecycle configuration of the bucket on the S3 server with the CR's spec.
+// It is a no-op when spec.lifecycle is unset, so that the lifecycle of existing buckets is left untouched.
+// When set, the whole configuration is owned by the CR: it is rewritten whenever it differs from the spec.
+// On failure, it returns a message suitable for the Reconciled condition along with the error.
+func reconcileLifecycle(
+	s3Client s3client.S3Client,
+	bucketResource *s3v1alpha1.Bucket,
+) (string, error) {
+	if bucketResource.Spec.Lifecycle == nil {
+		return "", nil
+	}
+	desiredRules := toLifecycleRules(bucketResource.Spec.Lifecycle.Rules)
+
+	effectiveRules, err := s3Client.GetBucketLifecycle(bucketResource.Spec.Name)
+	if err != nil {
+		return "Checking lifecycle configuration has failed", err
+	}
+
+	if !lifecycleRulesEqual(desiredRules, effectiveRules) {
+		err = s3Client.SetBucketLifecycle(bucketResource.Spec.Name, desiredRules)
+		if err != nil {
+			return "The lifecycle configuration update has failed", err
+		}
+	}
+
+	return "", nil
+}
+
+// toLifecycleRules converts the CR's lifecycle rules to the provider-agnostic representation, sorted by ID
+func toLifecycleRules(rules []s3v1alpha1.BucketLifecycleRule) []s3client.LifecycleRule {
+	converted := make([]s3client.LifecycleRule, 0, len(rules))
+	for _, rule := range rules {
+		converted = append(converted, s3client.LifecycleRule{
+			ID:                              rule.ID,
+			Enabled:                         rule.Status != s3v1alpha1.BucketLifecycleRuleDisabled,
+			Prefix:                          rule.Prefix,
+			ExpirationDays:                  int32PtrToInt(rule.ExpirationDays),
+			ExpiredObjectDeleteMarker:       rule.ExpiredObjectDeleteMarker,
+			NoncurrentVersionExpirationDays: int32PtrToInt(rule.NoncurrentVersionExpirationDays),
+			NewerNoncurrentVersions:         int32PtrToInt(rule.NewerNoncurrentVersions),
+		})
+	}
+	sortLifecycleRules(converted)
+	return converted
+}
+
+// lifecycleRulesEqual compares two sets of lifecycle rules regardless of their order
+func lifecycleRulesEqual(desired []s3client.LifecycleRule, effective []s3client.LifecycleRule) bool {
+	sortedEffective := slices.Clone(effective)
+	sortLifecycleRules(sortedEffective)
+	return slices.Equal(desired, sortedEffective)
+}
+
+func sortLifecycleRules(rules []s3client.LifecycleRule) {
+	slices.SortFunc(rules, func(a, b s3client.LifecycleRule) int {
+		return strings.Compare(a.ID, b.ID)
+	})
+}
+
+func int32PtrToInt(value *int32) int {
+	if value == nil {
+		return 0
+	}
+	return int(*value)
 }

@@ -18,6 +18,7 @@ package policy_controller
 
 import (
 	"context"
+	"time"
 
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
@@ -87,7 +88,7 @@ func (r *PolicyReconciler) handleDeletion(
 				"NamespacedName",
 				req.Namespace,
 			)
-			return ctrl.Result{Requeue: true}, nil
+			return ctrl.Result{RequeueAfter: time.Second}, nil
 		}
 
 		if err := r.Update(ctx, policyResource); err != nil {

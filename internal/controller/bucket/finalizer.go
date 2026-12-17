@@ -18,6 +18,7 @@ package bucket_controller
 
 import (
 	"context"
+	"time"
 
 	s3v1alpha1 "github.com/InseeFrLab/s3-operator/api/v1alpha1"
 
@@ -63,7 +64,7 @@ func (r *BucketReconciler) handleDeletion(
 				"NamespacedName",
 				req.Namespace,
 			)
-			return ctrl.Result{Requeue: true}, nil
+			return ctrl.Result{RequeueAfter: time.Second}, nil
 		}
 
 		// Let's re-fetch the S3Instance Custom Resource after removing the finalizer

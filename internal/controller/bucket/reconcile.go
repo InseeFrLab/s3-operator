@@ -19,6 +19,7 @@ package bucket_controller
 import (
 	"context"
 	"fmt"
+	"time"
 
 	s3v1alpha1 "github.com/InseeFrLab/s3-operator/api/v1alpha1"
 
@@ -113,7 +114,7 @@ func (r *BucketReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 				"NamespacedName",
 				req.Namespace,
 			)
-			return ctrl.Result{Requeue: true}, nil
+			return ctrl.Result{RequeueAfter: time.Second}, nil
 		}
 
 		if err := r.Update(ctx, bucketResource); err != nil {

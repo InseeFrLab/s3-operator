@@ -166,8 +166,10 @@ jobs:
           git checkout -- "$CHART_DIR"
 
       # Pre-releases (e.g. 0.10.0-rc1) are not marked as the latest GitHub release
+      # v1.8.0+: v1.7.0 fails after publishing when skip_packaging is set (unbound latest_tag)
+      # https://github.com/helm/chart-releaser-action/releases/tag/v1.8.0
       - name: Run chart-releaser
-        uses: helm/chart-releaser-action@v1.7.0
+        uses: helm/chart-releaser-action@v1.8.0
         with:
           charts_dir: deploy/charts
           skip_packaging: true

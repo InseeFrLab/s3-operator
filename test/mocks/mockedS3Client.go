@@ -86,6 +86,35 @@ func (mockedS3Provider *MockedS3Client) SetQuota(name string, quota int64) error
 	return args.Error(0)
 }
 
+func (mockedS3Provider *MockedS3Client) GetBucketVersioning(name string) (string, error) {
+	s3Logger := ctrl.Log.WithValues("logger", "mockedS3Client")
+	s3Logger.Info("getting versioning status on bucket", "bucket", name)
+	args := mockedS3Provider.Called(name)
+	return args.String(0), args.Error(1)
+}
+
+func (mockedS3Provider *MockedS3Client) SetBucketVersioning(name string, status string) error {
+	s3Logger := ctrl.Log.WithValues("logger", "mockedS3Client")
+	s3Logger.Info("setting versioning status on bucket", "bucket", name, "status", status)
+	args := mockedS3Provider.Called(name, status)
+	return args.Error(0)
+}
+
+func (mockedS3Provider *MockedS3Client) GetBucketLifecycle(name string) ([]s3client.LifecycleRule, error) {
+	s3Logger := ctrl.Log.WithValues("logger", "mockedS3Client")
+	s3Logger.Info("getting lifecycle configuration on bucket", "bucket", name)
+	args := mockedS3Provider.Called(name)
+	rules, _ := args.Get(0).([]s3client.LifecycleRule)
+	return rules, args.Error(1)
+}
+
+func (mockedS3Provider *MockedS3Client) SetBucketLifecycle(name string, rules []s3client.LifecycleRule) error {
+	s3Logger := ctrl.Log.WithValues("logger", "mockedS3Client")
+	s3Logger.Info("setting lifecycle configuration on bucket", "bucket", name, "rules", len(rules))
+	args := mockedS3Provider.Called(name, rules)
+	return args.Error(0)
+}
+
 func (mockedS3Provider *MockedS3Client) GetPolicyInfo(name string) (*madmin.PolicyInfo, error) {
 	s3Logger := ctrl.Log.WithValues("logger", "mockedS3Client")
 	s3Logger.Info("retrieving policy info", "policy", name)

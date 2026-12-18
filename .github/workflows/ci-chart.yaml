@@ -10,9 +10,21 @@ on:
   pull_request:
     paths:
       - "deploy/charts/**"
+  # Manual chart release from any branch, without committing a version bump:
+  # https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Chart version to release, e.g. 0.10.0 or 0.10.0-rc1"
+        required: true
+      app_version:
+        description: "Operator image tag (appVersion), e.g. v0.13.1. Empty: keep the one in Chart.yaml"
+        required: false
+        default: ""
 
 jobs:
   helm-lint-test:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -68,8 +80,10 @@ jobs:
   release_helm:
     runs-on: ubuntu-latest
     if: |
-      github.ref == 'refs/heads/main' ||
-      startsWith(github.ref, 'refs/heads/release-')
+      github.event_name == 'push' && (
+        github.ref == 'refs/heads/main' ||
+        startsWith(github.ref, 'refs/heads/release-')
+      )
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -90,6 +104,74 @@ jobs:
         with:
           charts_dir: deploy/charts
           skip_existing: true
+        env:
+          CR_RELEASE_NAME_TEMPLATE: "helm-chart-{{ .Version }}"
+          CR_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+
+  release_helm_manual:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # GitHub release and gh-pages index
+    env:
+      CHART_DIR: deploy/charts/s3-operator
+      VERSION: ${{ inputs.version }}
+      APP_VERSION: ${{ inputs.app_version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Configure Git
+        run: |
+          git config user.name "$GITHUB_ACTOR"
+          git config user.email "$GITHUB_ACTOR@users.noreply.github.com"
+
+      - name: Check version
+        run: |
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid chart version: $VERSION" && exit 1
+          fi
+          if git ls-remote --exit-code --tags origin "refs/tags/helm-chart-$VERSION" >/dev/null; then
+            echo "Chart $VERSION is already released" && exit 1
+          fi
+
+      - name: Set chart version
+        run: |
+          yq -i '.version = strenv(VERSION)' "$CHART_DIR/Chart.yaml"
+          if [[ -n "$APP_VERSION" ]]; then
+            yq -i '.appVersion = strenv(APP_VERSION)' "$CHART_DIR/Chart.yaml"
+          fi
+          git diff
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Update chart README (helm-docs)
+        run: make helm-docs
+
+      - name: Install Helm on Runner
+        uses: azure/setup-helm@v4.3.1
+
+      - name: Lint chart
+        run: helm lint "$CHART_DIR"
+
+      - name: Package chart
+        run: |
+          helm package "$CHART_DIR" --destination .cr-release-packages
+          # The bump is only in the package: leave the working tree clean for chart-releaser
+          git checkout -- "$CHART_DIR"
+
+      # Pre-releases (e.g. 0.10.0-rc1) are not marked as the latest GitHub release
+      - name: Run chart-releaser
+        uses: helm/chart-releaser-action@v1.7.0
+        with:
+          charts_dir: deploy/charts
+          skip_packaging: true
+          mark_as_latest: ${{ !contains(inputs.version, '-') }}
         env:
           CR_RELEASE_NAME_TEMPLATE: "helm-chart-{{ .Version }}"
           CR_TOKEN: "${{ secrets.GITHUB_TOKEN }}"

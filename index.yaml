@@ -2,6 +2,17 @@ apiVersion: v1
 entries:
   s3-operator:
   - apiVersion: v2
+    appVersion: v0.14.0
+    created: "2026-12-28T07:08:00.306674531Z"
+    description: A Helm chart for deploying an operator to manage S3 resources (eg
+      buckets, policies)
+    digest: 4a58739e520801d287e58d3bd0ee654b7ee3a2cf6dc97d69eccfcf4d517805a5
+    name: s3-operator
+    type: application
+    urls:
+    - https://github.com/InseeFrLab/s3-operator/releases/download/helm-chart-0.10.0/s3-operator-0.10.0.tgz
+    version: 0.10.0
+  - apiVersion: v2
     appVersion: v0.13.1-pre2
     created: "2026-12-18T07:09:05.658570368Z"
     description: A Helm chart for deploying an operator to manage S3 resources (eg
@@ -122,4 +133,4 @@ entries:
     urls:
     - https://github.com/InseeFrLab/s3-operator/releases/download/helm-chart-0.7.0/s3-operator-0.7.0.tgz
     version: 0.7.0
-generated: "2026-12-18T07:09:05.658629767Z"
+generated: "2026-12-28T07:08:00.306703114Z"

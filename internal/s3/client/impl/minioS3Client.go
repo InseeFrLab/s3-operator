@@ -218,7 +218,15 @@ func (minioS3Client *MinioS3Client) ListBuckets() ([]string, error) {
 func (minioS3Client *MinioS3Client) DeleteBucket(name string) error {
 	s3Logger := ctrl.Log.WithValues("logger", "s3clientimplminio")
 	s3Logger.Info("deleting bucket", "bucket", name)
-	return minioS3Client.client.RemoveBucket(context.Background(), name)
+	err := minioS3Client.client.RemoveBucket(context.Background(), name)
+	if err != nil {
+		if minio.ToErrorResponse(err).Code == "NoSuchBucket" {
+			s3Logger.Info("the bucket was already deleted from s3 backend", "bucket", name)
+			return nil
+		}
+		return err
+	}
+	return nil
 }
 
 func (minioS3Client *MinioS3Client) CreatePath(bucketname string, path string) error {
@@ -279,6 +287,10 @@ func (minioS3Client *MinioS3Client) DeletePath(bucketname string, path string) e
 		minio.RemoveObjectOptions{},
 	)
 	if err != nil {
+		if minio.ToErrorResponse(err).Code == "NoSuchBucket" {
+			s3Logger.Info("the bucket was already deleted from s3 backend", "bucket", bucketname, "path", path)
+			return nil
+		}
 		s3Logger.Error(
 			err,
 			"an error occurred during path deletion on bucket",
@@ -487,7 +499,15 @@ func (minioS3Client *MinioS3Client) PolicyExist(name string) (bool, error) {
 func (minioS3Client *MinioS3Client) DeletePolicy(name string) error {
 	s3Logger := ctrl.Log.WithValues("logger", "s3clientimplminio")
 	s3Logger.Info("delete policy", "policy", name)
-	return minioS3Client.adminClient.RemoveCannedPolicy(context.Background(), name)
+	err := minioS3Client.adminClient.RemoveCannedPolicy(context.Background(), name)
+	if err != nil {
+		if madmin.ToErrorResponse(err).Code == "XMinioAdminNoSuchPolicy" {
+			s3Logger.Info("the policy was already deleted from s3 backend", "policy", name)
+			return nil
+		}
+		return err
+	}
+	return nil
 }
 
 // USER methods

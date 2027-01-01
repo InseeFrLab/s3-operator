@@ -17,11 +17,17 @@ limitations under the License.
 package s3clientimpl
 
 import (
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	s3client "github.com/InseeFrLab/s3-operator/internal/s3/client"
 	"github.com/minio/minio-go/v7/pkg/lifecycle"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestConstructEndpointFromURL(t *testing.T) {
@@ -151,5 +157,62 @@ func TestLifecycleRuleConversion(t *testing.T) {
 		plain := toMinioLifecycleRule(s3client.LifecycleRule{ID: "plain", Enabled: true, ExpirationDays: 1})
 		assert.False(t, fromMinioLifecycleRule(plain).HasUnsupportedSettings)
 		assert.True(t, plain.AbortIncompleteMultipartUpload.IsDaysNull(), "never sent to MinIO")
+	})
+}
+
+func TestBucketObjectLock(t *testing.T) {
+	// Status and body of the next answer, and body of the last PUT request
+	var status int
+	var answer, received string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut {
+			body, _ := io.ReadAll(r.Body)
+			received = string(body)
+			return
+		}
+		w.WriteHeader(status)
+		_, _ = fmt.Fprint(w, answer)
+	}))
+	defer server.Close()
+	client, err := NewMinioS3Client(&s3client.S3Config{
+		Endpoint: strings.TrimPrefix(server.URL, "http://"), Region: "us-east-1", AccessKey: "access-key", SecretKey: "secret-key",
+	})
+	require.NoError(t, err)
+
+	const locked = `<ObjectLockConfiguration><ObjectLockEnabled>Enabled</ObjectLockEnabled>%s</ObjectLockConfiguration>`
+	const rule = `<Rule><DefaultRetention><Mode>COMPLIANCE</Mode>%s</DefaultRetention></Rule>`
+	tests := []struct {
+		name    string
+		status  int
+		answer  string
+		want    s3client.ObjectLock
+		wantErr bool
+	}{
+		{"no object lock", 404, `<Error><Code>ObjectLockConfigurationNotFoundError</Code></Error>`, s3client.ObjectLock{}, false},
+		{"not supported by the server", 501, `<Error><Code>NotImplemented</Code></Error>`, s3client.ObjectLock{}, true},
+		{"no default retention", 200, fmt.Sprintf(locked, ""), s3client.ObjectLock{Enabled: true}, false},
+		{"retention in days", 200, fmt.Sprintf(locked, fmt.Sprintf(rule, "<Days>30</Days>")),
+			s3client.ObjectLock{Enabled: true, Mode: "COMPLIANCE", Days: 30}, false},
+		{"retention in years", 200, fmt.Sprintf(locked, fmt.Sprintf(rule, "<Years>1</Years>")),
+			s3client.ObjectLock{Enabled: true, Mode: "COMPLIANCE"}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			status, answer = tt.status, tt.answer
+			got, err := client.GetBucketObjectLock("bucket")
+			assert.Equal(t, tt.wantErr, err != nil, "error: %v", err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+
+	t.Run("sets a default retention", func(t *testing.T) {
+		require.NoError(t, client.SetBucketObjectLock("bucket", "GOVERNANCE", 7))
+		assert.Contains(t, received, "<Mode>GOVERNANCE</Mode><Days>7</Days>")
+	})
+
+	t.Run("enables object lock without default retention", func(t *testing.T) {
+		require.NoError(t, client.SetBucketObjectLock("bucket", "", 0))
+		assert.Contains(t, received, "<ObjectLockEnabled>Enabled</ObjectLockEnabled>")
+		assert.NotContains(t, received, "<Rule>")
 	})
 }

@@ -34,9 +34,9 @@ func (mockedS3Provider *MockedS3Client) BucketExists(name string) (bool, error) 
 	return false, nil
 }
 
-func (mockedS3Provider *MockedS3Client) CreateBucket(name string) error {
+func (mockedS3Provider *MockedS3Client) CreateBucket(name string, objectLock bool) error {
 	s3Logger := ctrl.Log.WithValues("logger", "s3ClientImplMocked")
-	s3Logger.Info("checking a bucket", "bucket", name)
+	s3Logger.Info("creating a bucket", "bucket", name, "objectLock", objectLock)
 	return nil
 }
 
@@ -97,6 +97,18 @@ func (mockedS3Provider *MockedS3Client) GetBucketLifecycle(name string) ([]s3cli
 func (mockedS3Provider *MockedS3Client) SetBucketLifecycle(name string, rules []s3client.LifecycleRule) error {
 	s3Logger := ctrl.Log.WithValues("logger", "s3ClientImplMocked")
 	s3Logger.Info("setting lifecycle configuration on bucket", "bucket", name, "rules", len(rules))
+	return nil
+}
+
+func (mockedS3Provider *MockedS3Client) GetBucketObjectLock(name string) (s3client.ObjectLock, error) {
+	s3Logger := ctrl.Log.WithValues("logger", "s3ClientImplMocked")
+	s3Logger.Info("getting object lock configuration on bucket", "bucket", name)
+	return s3client.ObjectLock{}, nil
+}
+
+func (mockedS3Provider *MockedS3Client) SetBucketObjectLock(name string, mode string, days int) error {
+	s3Logger := ctrl.Log.WithValues("logger", "s3ClientImplMocked")
+	s3Logger.Info("setting object lock configuration on bucket", "bucket", name, "mode", mode, "days", days)
 	return nil
 }
 

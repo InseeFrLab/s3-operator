@@ -188,13 +188,13 @@ func (minioS3Client *MinioS3Client) BucketExists(name string) (bool, error) {
 	return minioS3Client.client.BucketExists(context.Background(), name)
 }
 
-func (minioS3Client *MinioS3Client) CreateBucket(name string) error {
+func (minioS3Client *MinioS3Client) CreateBucket(name string, objectLock bool) error {
 	s3Logger := ctrl.Log.WithValues("logger", "s3clientimplminio")
-	s3Logger.Info("creating bucket", "bucket", name)
+	s3Logger.Info("creating bucket", "bucket", name, "objectLock", objectLock)
 	return minioS3Client.client.MakeBucket(
 		context.Background(),
 		name,
-		minio.MakeBucketOptions{Region: minioS3Client.s3Config.Region},
+		minio.MakeBucketOptions{Region: minioS3Client.s3Config.Region, ObjectLocking: objectLock},
 	)
 }
 
@@ -367,6 +367,37 @@ func (minioS3Client *MinioS3Client) SetBucketLifecycle(name string, rules []s3cl
 	}
 	// An empty configuration removes the lifecycle configuration of the bucket
 	return minioS3Client.client.SetBucketLifecycle(context.Background(), name, config)
+}
+
+func (minioS3Client *MinioS3Client) GetBucketObjectLock(name string) (s3client.ObjectLock, error) {
+	s3Logger := ctrl.Log.WithValues("logger", "s3clientimplminio")
+	s3Logger.Info("getting object lock configuration on bucket", "bucket", name)
+	status, mode, validity, unit, err := minioS3Client.client.GetObjectLockConfig(context.Background(), name)
+	if err != nil {
+		if minio.ToErrorResponse(err).Code == "ObjectLockConfigurationNotFoundError" {
+			return s3client.ObjectLock{}, nil
+		}
+		s3Logger.Error(err, "error while getting object lock configuration on bucket", "bucket", name)
+		return s3client.ObjectLock{}, err
+	}
+	objectLock := s3client.ObjectLock{Enabled: status == minio.Enabled}
+	if mode != nil {
+		objectLock.Mode = mode.String()
+	}
+	if validity != nil && unit != nil && *unit == minio.Days {
+		objectLock.Days = int(*validity)
+	}
+	return objectLock, nil
+}
+
+func (minioS3Client *MinioS3Client) SetBucketObjectLock(name string, mode string, days int) error {
+	s3Logger := ctrl.Log.WithValues("logger", "s3clientimplminio")
+	s3Logger.Info("setting object lock configuration on bucket", "bucket", name, "mode", mode, "days", days)
+	if mode == "" {
+		return minioS3Client.client.SetObjectLockConfig(context.Background(), name, nil, nil, nil)
+	}
+	retentionMode, validity, unit := minio.RetentionMode(mode), uint(days), minio.Days
+	return minioS3Client.client.SetObjectLockConfig(context.Background(), name, &retentionMode, &validity, &unit)
 }
 
 // Status values of a lifecycle rule, as defined by the S3 API

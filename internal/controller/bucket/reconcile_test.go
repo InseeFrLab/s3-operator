@@ -308,3 +308,85 @@ func TestLifecycle(t *testing.T) {
 		testUtils.S3Client.AssertNotCalled(t, "GetBucketLifecycle", "existing-bucket")
 	})
 }
+
+func TestObjectLock(t *testing.T) {
+	// Set up a logger before running tests
+	log.SetLogger(zap.New(zap.UseDevMode(true)))
+
+	// Reconcile a bucket with the given object lock, and return the calls received by the S3 client
+	reconcileBucket := func(
+		t *testing.T, name string, objectLock *s3v1alpha1.BucketObjectLock,
+	) (*TestUtils.TestUtils, *s3v1alpha1.Bucket, error) {
+		bucket := &s3v1alpha1.Bucket{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default", Generation: 1},
+			Spec: s3v1alpha1.BucketSpec{
+				Name:          name,
+				S3InstanceRef: "s3-operator/default",
+				Quota:         s3v1alpha1.Quota{Default: *resource.NewQuantity(int64(10), resource.BinarySI)},
+				ObjectLock:    objectLock,
+			},
+		}
+
+		// Add mock for s3Factory and client
+		testUtils := TestUtils.NewTestUtils()
+		testUtils.SetupMockedS3FactoryAndClient()
+		s3instanceResource, secretResource := testUtils.GenerateBasicS3InstanceAndSecret()
+		testUtils.SetupClient([]client.Object{s3instanceResource, secretResource, bucket})
+
+		// Create the reconciler
+		reconciler := &bucket_controller.BucketReconciler{
+			Client:    testUtils.Client,
+			Scheme:    testUtils.Client.Scheme(),
+			S3factory: testUtils.S3Factory,
+		}
+		req := ctrl.Request{NamespacedName: types.NamespacedName{Name: bucket.Name, Namespace: bucket.Namespace}}
+		_, err := reconciler.Reconcile(context.TODO(), req)
+		assert.NoError(t, testUtils.Client.Get(context.TODO(), req.NamespacedName, bucket))
+		return testUtils, bucket, err
+	}
+	compliance := func(days int32) *s3v1alpha1.BucketObjectLock {
+		return &s3v1alpha1.BucketObjectLock{
+			DefaultRetention: &s3v1alpha1.BucketDefaultRetention{Mode: s3v1alpha1.BucketRetentionCompliance, Days: days},
+		}
+	}
+
+	t.Run("creates the bucket with object lock and sets the default retention", func(t *testing.T) {
+		testUtils, _, err := reconcileBucket(t, "locked-bucket", compliance(30))
+		assert.NoError(t, err)
+		testUtils.S3Client.AssertCalled(t, "CreateBucket", "locked-bucket", true)
+		testUtils.S3Client.AssertCalled(t, "SetBucketObjectLock", "locked-bucket", "COMPLIANCE", 30)
+	})
+
+	t.Run("leaves object lock untouched when already in the desired state", func(t *testing.T) {
+		testUtils, _, err := reconcileBucket(t, "existing-locked-bucket", compliance(30))
+		assert.NoError(t, err)
+		testUtils.S3Client.AssertCalled(t, "GetBucketObjectLock", "existing-locked-bucket")
+		testUtils.S3Client.AssertNotCalled(t, "SetBucketObjectLock", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("updates the default retention", func(t *testing.T) {
+		testUtils, _, err := reconcileBucket(t, "existing-locked-bucket", compliance(60))
+		assert.NoError(t, err)
+		testUtils.S3Client.AssertCalled(t, "SetBucketObjectLock", "existing-locked-bucket", "COMPLIANCE", 60)
+	})
+
+	t.Run("keeps the default retention of the bucket when unset", func(t *testing.T) {
+		testUtils, _, err := reconcileBucket(t, "existing-locked-bucket", &s3v1alpha1.BucketObjectLock{})
+		assert.NoError(t, err)
+		testUtils.S3Client.AssertNotCalled(t, "SetBucketObjectLock", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("reports the refusal to enable object lock on an existing bucket", func(t *testing.T) {
+		testUtils, bucket, _ := reconcileBucket(t, "existing-unlocked-bucket", &s3v1alpha1.BucketObjectLock{})
+		testUtils.S3Client.AssertCalled(t, "SetBucketObjectLock", "existing-unlocked-bucket", "", 0)
+		assert.Equal(t, metav1.ConditionFalse, bucket.Status.Conditions[0].Status)
+		assert.Contains(t, bucket.Status.Conditions[0].Message, "object lock")
+	})
+
+	t.Run("does not manage object lock when unset", func(t *testing.T) {
+		testUtils, _, err := reconcileBucket(t, "existing-bucket", nil)
+		assert.NoError(t, err)
+		testUtils.S3Client.AssertNotCalled(t, "GetBucketObjectLock", mock.Anything)
+		testUtils.S3Client.AssertNotCalled(t, "SetBucketObjectLock", mock.Anything, mock.Anything, mock.Anything)
+	})
+}

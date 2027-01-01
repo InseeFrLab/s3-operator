@@ -365,6 +365,26 @@ func (r *BucketReconciler) handleUpdate(
 		)
 	}
 
+	// Aligning the object lock configuration of the bucket with the CR's spec
+	if message, err := reconcileObjectLock(s3Client, bucketResource); err != nil {
+		logger.Error(
+			err,
+			"An error occurred while reconciling object lock for bucket ressource",
+			"bucketName",
+			bucketResource.Spec.Name,
+			"NamespacedName",
+			req.Namespace,
+		)
+		return r.SetReconciledCondition(
+			ctx,
+			req,
+			bucketResource,
+			s3v1alpha1.Unreachable,
+			message,
+			err,
+		)
+	}
+
 	// Aligning the lifecycle configuration of the bucket with the CR's spec
 	if message, err := reconcileLifecycle(s3Client, bucketResource); err != nil {
 		logger.Error(
@@ -485,7 +505,7 @@ func (r *BucketReconciler) handleCreation(
 	}
 
 	// Bucket creation
-	err = s3Client.CreateBucket(bucketResource.Spec.Name)
+	err = s3Client.CreateBucket(bucketResource.Spec.Name, bucketResource.Spec.ObjectLock != nil)
 	if err != nil {
 		logger.Error(
 			err,
@@ -554,6 +574,26 @@ func (r *BucketReconciler) handleCreation(
 		logger.Error(
 			err,
 			"An error occurred while setting versioning for bucket ressource",
+			"bucketName",
+			bucketResource.Spec.Name,
+			"NamespacedName",
+			req.Namespace,
+		)
+		return r.SetReconciledCondition(
+			ctx,
+			req,
+			bucketResource,
+			s3v1alpha1.Unreachable,
+			message,
+			err,
+		)
+	}
+
+	// Setting object lock, before any path is created so that the default retention applies to all objects
+	if message, err := reconcileObjectLock(s3Client, bucketResource); err != nil {
+		logger.Error(
+			err,
+			"An error occurred while setting object lock for bucket ressource",
 			"bucketName",
 			bucketResource.Spec.Name,
 			"NamespacedName",
@@ -649,6 +689,39 @@ func reconcileVersioning(
 				effectiveVersioning,
 				desiredVersioning,
 			), err
+		}
+	}
+
+	return "", nil
+}
+
+// reconcileObjectLock aligns the object lock configuration of the bucket on the S3 server with the CR's spec.
+// It is a no-op when spec.objectLock is unset. When only the default retention is unset, the one of the bucket is kept.
+// On failure, it returns a message suitable for the Reconciled condition along with the error.
+func reconcileObjectLock(
+	s3Client s3client.S3Client,
+	bucketResource *s3v1alpha1.Bucket,
+) (string, error) {
+	if bucketResource.Spec.ObjectLock == nil {
+		return "", nil
+	}
+
+	effective, err := s3Client.GetBucketObjectLock(bucketResource.Spec.Name)
+	if err != nil {
+		return "Checking object lock configuration has failed", err
+	}
+
+	desired := effective
+	desired.Enabled = true
+	if retention := bucketResource.Spec.ObjectLock.DefaultRetention; retention != nil {
+		desired.Mode = string(retention.Mode)
+		desired.Days = int(retention.Days)
+	}
+
+	if effective != desired {
+		err = s3Client.SetBucketObjectLock(bucketResource.Spec.Name, desired.Mode, desired.Days)
+		if err != nil {
+			return "The object lock configuration update has failed", err
 		}
 	}
 

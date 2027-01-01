@@ -121,6 +121,37 @@ spec:
               name:
                 description: Name of the bucket
                 type: string
+              objectLock:
+                description: |-
+                  Object lock of the bucket. When unset, the operator does not manage object lock.
+                  When set, the bucket is created with object lock, which also enables versioning. Whether object lock can be
+                  enabled on an existing bucket depends on the S3 server. Once enabled, it can never be disabled (S3 semantics).
+                properties:
+                  defaultRetention:
+                    description: |-
+                      Retention applied to every new object version which does not come with its own.
+                      Changes do not affect the object versions already stored.
+                      When unset, the operator does not manage the default retention.
+                    properties:
+                      days:
+                        description: Number of days an object version is protected
+                          after its creation
+                        format: int32
+                        maximum: 36500
+                        minimum: 1
+                        type: integer
+                      mode:
+                        description: GOVERNANCE can be bypassed with a dedicated permission,
+                          COMPLIANCE cannot be bypassed by anyone
+                        enum:
+                        - GOVERNANCE
+                        - COMPLIANCE
+                        type: string
+                    required:
+                    - days
+                    - mode
+                    type: object
+                type: object
               paths:
                 description: Paths (folders) to create inside the bucket
                 items:
@@ -169,6 +200,10 @@ spec:
             - quota
             - s3InstanceRef
             type: object
+            x-kubernetes-validations:
+            - message: versioning cannot be suspended on a bucket with object lock
+              rule: '!has(self.objectLock) || !has(self.versioning) || self.versioning
+                != ''Suspended'''
           status:
             description: BucketStatus defines the observed state of Bucket
             properties:

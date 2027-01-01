@@ -60,7 +60,7 @@ func (t *TestUtils) SetupMockedS3FactoryAndClient() {
 	})
 	mockedS3Client.On("BucketExists", "test-bucket").Return(false, nil)
 	mockedS3Client.On("BucketExists", "existing-bucket").Return(true, nil)
-	mockedS3Client.On("CreateBucket", "test-bucket").Return(nil)
+	mockedS3Client.On("CreateBucket", "test-bucket", false).Return(nil)
 	mockedS3Client.On("SetQuota", "test-bucket", int64(10)).Return(nil)
 	mockedS3Client.On("ListBuckets").Return([]string{}, nil)
 	mockedS3Client.On("GetPolicyInfo", "example-policy").Return(nil, nil)
@@ -134,7 +134,7 @@ func (t *TestUtils) SetupMockedS3FactoryAndClient() {
 
 	// Versioning: new bucket with versioning enabled
 	mockedS3Client.On("BucketExists", "versioned-bucket").Return(false, nil)
-	mockedS3Client.On("CreateBucket", "versioned-bucket").Return(nil)
+	mockedS3Client.On("CreateBucket", "versioned-bucket", false).Return(nil)
 	mockedS3Client.On("SetQuota", "versioned-bucket", int64(10)).Return(nil)
 	mockedS3Client.On("GetBucketVersioning", "versioned-bucket").Return("", nil)
 	mockedS3Client.On("SetBucketVersioning", "versioned-bucket", "Enabled").Return(nil)
@@ -149,7 +149,7 @@ func (t *TestUtils) SetupMockedS3FactoryAndClient() {
 	mockedS3Client.On("SetBucketVersioning", "existing-drifted-bucket", "Suspended").Return(nil)
 	// Lifecycle: new bucket with lifecycle rules
 	mockedS3Client.On("BucketExists", "lifecycle-bucket").Return(false, nil)
-	mockedS3Client.On("CreateBucket", "lifecycle-bucket").Return(nil)
+	mockedS3Client.On("CreateBucket", "lifecycle-bucket", false).Return(nil)
 	mockedS3Client.On("SetQuota", "lifecycle-bucket", int64(10)).Return(nil)
 	mockedS3Client.On("GetBucketLifecycle", "lifecycle-bucket").Return(nil, nil)
 	mockedS3Client.On("SetBucketLifecycle", "lifecycle-bucket", mock.Anything).Return(nil)
@@ -175,10 +175,27 @@ func (t *TestUtils) SetupMockedS3FactoryAndClient() {
 		LifecycleTestRules[0],
 	}, nil)
 	mockedS3Client.On("SetBucketLifecycle", "existing-lifecycle-cleared-bucket", mock.Anything).Return(nil)
+	// Object lock: new bucket
+	mockedS3Client.On("BucketExists", "locked-bucket").Return(false, nil)
+	mockedS3Client.On("CreateBucket", "locked-bucket", true).Return(nil)
+	mockedS3Client.On("SetQuota", "locked-bucket", int64(10)).Return(nil)
+	mockedS3Client.On("GetBucketObjectLock", "locked-bucket").Return(s3client.ObjectLock{Enabled: true}, nil)
+	mockedS3Client.On("SetBucketObjectLock", "locked-bucket", "COMPLIANCE", 30).Return(nil)
+	// Object lock: existing bucket, with a default retention
+	mockedS3Client.On("BucketExists", "existing-locked-bucket").Return(true, nil)
+	mockedS3Client.On("GetQuota", "existing-locked-bucket").Return(10, nil)
+	mockedS3Client.On("GetBucketObjectLock", "existing-locked-bucket").Return(
+		s3client.ObjectLock{Enabled: true, Mode: "COMPLIANCE", Days: 30}, nil)
+	mockedS3Client.On("SetBucketObjectLock", "existing-locked-bucket", "COMPLIANCE", 60).Return(nil)
+	// Object lock: existing bucket without object lock, on a server which refuses to enable it
+	mockedS3Client.On("BucketExists", "existing-unlocked-bucket").Return(true, nil)
+	mockedS3Client.On("GetQuota", "existing-unlocked-bucket").Return(10, nil)
+	mockedS3Client.On("GetBucketObjectLock", "existing-unlocked-bucket").Return(s3client.ObjectLock{}, nil)
+	mockedS3Client.On("SetBucketObjectLock", "existing-unlocked-bucket", "", 0).Return(fmt.Errorf("not allowed"))
 
 	mockedInvalidS3Client := mocks.NewMockedS3Client(s3client.S3Config{})
 	mockedInvalidS3Client.On("BucketExists", "test-bucket").Return(false, nil)
-	mockedInvalidS3Client.On("CreateBucket", "test-bucket").Return(nil)
+	mockedInvalidS3Client.On("CreateBucket", "test-bucket", false).Return(nil)
 	mockedInvalidS3Client.On("SetQuota", "test-bucket", int64(10)).Return(nil)
 
 	mockedInvalidS3Client.On("ListBuckets").Return([]string{}, fmt.Errorf("random error"))

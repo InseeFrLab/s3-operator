@@ -13,6 +13,7 @@ This operator has been successfully tested with :
 
 - Kubernetes : 1.25, 1.26, 1.27 (v0.7.0), 1.28 (v0.7.0 and v0.8.0)
 - MinIO : 2023-05-27T05:56:19Z (up to v0.3.0 included), 2023-11-20T22-40-07Z (from v0.4.0 onwards)
+- RustFS : 1.1.0, with `s3Provider: minio`
 
 ## Description
 

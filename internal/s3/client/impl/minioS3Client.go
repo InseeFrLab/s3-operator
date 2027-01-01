@@ -425,6 +425,35 @@ func fromMinioLifecycleRule(rule lifecycle.Rule) s3client.LifecycleRule {
 	}
 }
 
+// isConfirmedMissing tells whether an admin call on a policy or a user failed because it does not exist.
+// MinIO says so with a code of its own (minioCode). Other servers implementing the same API answer with
+// another code, sometimes a generic one: in that case only, the (slower) list call decides.
+// It returns false, so that the original error is reported, whenever the absence could not be established:
+// no answer from the server, access denied, any other MinIO-specific error, or failure of the list call.
+func isConfirmedMissing[T any](
+	err error,
+	minioCode string,
+	name string,
+	list func(ctx context.Context) (map[string]T, error),
+) bool {
+	code := madmin.ToErrorResponse(err).Code
+	if code == minioCode {
+		return true
+	}
+	if code == "" || code == "AccessDenied" || strings.HasPrefix(code, "XMinio") {
+		return false
+	}
+
+	existing, listErr := list(context.Background())
+	if listErr != nil {
+		s3Logger := ctrl.Log.WithValues("logger", "s3clientimplminio")
+		s3Logger.Error(listErr, "could not list existing resources to check for existence", "name", name)
+		return false
+	}
+	_, found := existing[name]
+	return !found
+}
+
 // //////////////////
 // Policy methods //
 // //////////////////
@@ -439,16 +468,15 @@ func fromMinioLifecycleRule(rule lifecycle.Rule) s3client.LifecycleRule {
 // case of a missing policy (vs a technical, non-recoverable error in contacting the S3 server for instance)
 // A consequence is that we do things a little differently compared to buckets - instead of just testing for
 // existence, we get the whole policy info, and the controller uses it down the line.
+//
+// Other servers implementing the MinIO admin API use other error codes: see isConfirmedMissing.
 func (minioS3Client *MinioS3Client) GetPolicyInfo(name string) (*madmin.PolicyInfo, error) {
 	s3Logger := ctrl.Log.WithValues("logger", "s3clientimplminio")
 	s3Logger.Info("retrieving policy info", "policy", name)
 
 	policy, err := minioS3Client.adminClient.InfoCannedPolicy(context.Background(), name)
 	if err != nil {
-		// Not ideal (breaks if error nomenclature changes), but still
-		// better than testing the error message as we did before
-		// if err.Error() == "The canned policy does not exist. (Specified canned policy does not exist)" {
-		if madmin.ToErrorResponse(err).Code == "XMinioAdminNoSuchPolicy" {
+		if isConfirmedMissing(err, "XMinioAdminNoSuchPolicy", name, minioS3Client.adminClient.ListCannedPolicies) {
 			s3Logger.Info("the policy does not exist", "policy", name)
 			return nil, nil
 		} else {
@@ -532,7 +560,7 @@ func (minioS3Client *MinioS3Client) UserExist(accessKey string) (bool, error) {
 	s3Logger.Info("checking user existence", "accessKey", accessKey)
 	_, _err := minioS3Client.adminClient.GetUserInfo(context.Background(), accessKey)
 	if _err != nil {
-		if madmin.ToErrorResponse(_err).Code == "XMinioAdminNoSuchUser" {
+		if isConfirmedMissing(_err, "XMinioAdminNoSuchUser", accessKey, minioS3Client.adminClient.ListUsers) {
 			return false, nil
 		}
 		s3Logger.Error(_err, "an error occurred when checking user's existence")
@@ -547,7 +575,7 @@ func (minioS3Client *MinioS3Client) DeleteUser(accessKey string) error {
 	s3Logger.Info("delete user with accessKey", "accessKey", accessKey)
 	err := minioS3Client.adminClient.RemoveUser(context.Background(), accessKey)
 	if err != nil {
-		if madmin.ToErrorResponse(err).Code == "XMinioAdminNoSuchUser" {
+		if isConfirmedMissing(err, "XMinioAdminNoSuchUser", accessKey, minioS3Client.adminClient.ListUsers) {
 			s3Logger.Info("the user was already deleted from s3 backend")
 			return nil
 		}

@@ -26,7 +26,7 @@ At its heart, the operator revolves around CRDs that match S3 resources :
 
 The custom resources based on these CRDs are a somewhat simplified projection of the real S3 resources. From the operator's point of view : 
 
-- A `Bucket` CR matches a S3 bucket, and only has a name, a quota (actually two, [see Bucket example in *Usage* section below](#bucket)), and optionally, a set of paths and a versioning state
+- A `Bucket` CR matches a S3 bucket, and only has a name, a quota (actually two, [see Bucket example in *Usage* section below](#bucket)), and optionally, a set of paths, a versioning state and an object lock configuration
 - A `Policy` CR matches a "canned" policy (not a bucket policy, but a global one, that can be attached to a user), and has a name, and its actual content (IAM JSON)
 - A `Path` CR matches a set of paths inside of a policy. This is akin to the `paths` property of the `Bucket` CRD, except `Path` is not responsible for Bucket creation. 
 - A `S3User` CR matches a user in the s3 server, and has a name, a set of policy and a set of group.
@@ -229,6 +229,26 @@ spec:
   #       expirationDays: 7
   # Aborting incomplete multipart uploads is not available: MinIO does not support it in lifecycle
   # rules, and cleans up stale uploads on its own (see the "api stale_uploads_expiry" setting).
+
+  # Optional, object lock of the bucket (write once, read many).
+  # When unset, the operator does not manage object lock and leaves the bucket as is.
+  # When set, the bucket is created with object lock, which also enables versioning.
+  #   - Once enabled, object lock can never be disabled, and versioning can no longer be suspended.
+  #   - Whether it can be enabled on an existing bucket depends on the S3 server: MinIO refuses it, others
+  #     require versioning to be enabled first. A refusal is reported in the status of the Bucket.
+  #   - A new default retention only applies to object versions written afterwards. Removing it from the CR
+  #     leaves the one of the bucket in place.
+  #   - It also applies to the .keep files created for the paths of the bucket.
+  #   - A bucket which still holds protected object versions cannot be deleted. If bucket deletion is enabled on
+  #     the S3Instance, a deleted Bucket CR remains until they have expired and the bucket has been emptied.
+  #   - Besides the rights listed above, the operator needs s3:GetBucketObjectLockConfiguration,
+  #     s3:PutBucketObjectLockConfiguration and s3:PutBucketVersioning.
+  # https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html
+  # objectLock:
+  #   # Optional, retention of the object versions which do not come with their own
+  #   defaultRetention:
+  #     mode: GOVERNANCE # or COMPLIANCE, which nobody can bypass, not even an administrator
+  #     days: 30
   
 
 ```

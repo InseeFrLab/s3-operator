@@ -54,9 +54,19 @@ type LifecycleRule struct {
 	HasUnsupportedSettings bool
 }
 
+// ObjectLock is the object lock configuration of a bucket
+type ObjectLock struct {
+	Enabled bool
+	// Mode of the default retention: "GOVERNANCE", "COMPLIANCE", or "" if there is no default retention
+	Mode string
+	// Days of the default retention, 0 if there is none or if it is expressed in years
+	Days int
+}
+
 type S3Client interface {
 	BucketExists(name string) (bool, error)
-	CreateBucket(name string) error
+	// CreateBucket creates a bucket, with object lock (and therefore versioning) enabled if asked to
+	CreateBucket(name string, objectLock bool) error
 	DeleteBucket(name string) error
 	CreatePath(bucketname string, path string) error
 	PathExists(bucketname string, path string) (bool, error)
@@ -71,6 +81,11 @@ type S3Client interface {
 	GetBucketLifecycle(name string) ([]LifecycleRule, error)
 	// SetBucketLifecycle replaces the lifecycle configuration of the bucket. An empty rule list removes it
 	SetBucketLifecycle(name string, rules []LifecycleRule) error
+	// GetBucketObjectLock returns the object lock configuration of the bucket
+	GetBucketObjectLock(name string) (ObjectLock, error)
+	// SetBucketObjectLock enables object lock on the bucket and replaces its default retention.
+	// An empty mode means no default retention
+	SetBucketObjectLock(name string, mode string, days int) error
 	// see comment in [minioS3Client.go] regarding the absence of a PolicyExists method
 	// PolicyExists(name string) (bool, error)
 	PolicyExist(name string) (bool, error)

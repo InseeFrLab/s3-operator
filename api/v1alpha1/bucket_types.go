@@ -25,6 +25,7 @@ import (
 // NOTE: json tags are required.  Any new fields you add must have json tags for the fields to be serialized.
 
 // BucketSpec defines the desired state of Bucket
+// +kubebuilder:validation:XValidation:rule="!has(self.objectLock) || !has(self.versioning) || self.versioning != 'Suspended'",message="versioning cannot be suspended on a bucket with object lock"
 type BucketSpec struct {
 	// INSERT ADDITIONAL SPEC FIELDS - desired state of cluster
 	// Important: Run "make" to regenerate code after modifying this file
@@ -60,6 +61,12 @@ type BucketSpec struct {
 	// and an empty rule list removes the lifecycle configuration from the bucket.
 	// +kubebuilder:validation:Optional
 	Lifecycle *BucketLifecycle `json:"lifecycle,omitempty"`
+
+	// Object lock of the bucket. When unset, the operator does not manage object lock.
+	// When set, the bucket is created with object lock, which also enables versioning. Whether object lock can be
+	// enabled on an existing bucket depends on the S3 server. Once enabled, it can never be disabled (S3 semantics).
+	// +kubebuilder:validation:Optional
+	ObjectLock *BucketObjectLock `json:"objectLock,omitempty"`
 }
 
 // BucketVersioning is the versioning state of a bucket, as defined by the S3 API
@@ -133,6 +140,38 @@ type BucketLifecycleRuleStatus string
 const (
 	BucketLifecycleRuleEnabled  BucketLifecycleRuleStatus = "Enabled"
 	BucketLifecycleRuleDisabled BucketLifecycleRuleStatus = "Disabled"
+)
+
+// BucketObjectLock is the object lock configuration of a bucket, as defined by the S3 API
+// See https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html
+type BucketObjectLock struct {
+	// Retention applied to every new object version which does not come with its own.
+	// Changes do not affect the object versions already stored.
+	// When unset, the operator does not manage the default retention.
+	// +kubebuilder:validation:Optional
+	DefaultRetention *BucketDefaultRetention `json:"defaultRetention,omitempty"`
+}
+
+// BucketDefaultRetention is the default retention of a bucket with object lock
+type BucketDefaultRetention struct {
+	// GOVERNANCE can be bypassed with a dedicated permission, COMPLIANCE cannot be bypassed by anyone
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:Enum=GOVERNANCE;COMPLIANCE
+	Mode BucketRetentionMode `json:"mode"`
+
+	// Number of days an object version is protected after its creation
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=36500
+	Days int32 `json:"days"`
+}
+
+// BucketRetentionMode is the mode of a retention, as defined by the S3 API
+type BucketRetentionMode string
+
+const (
+	BucketRetentionGovernance BucketRetentionMode = "GOVERNANCE"
+	BucketRetentionCompliance BucketRetentionMode = "COMPLIANCE"
 )
 
 // BucketStatus defines the observed state of Bucket
